@@ -5,6 +5,7 @@
 #include <limits>
 #include <tuple>
 #if CLIPSS2_AUDIT_FEATURES
+#include <iostream>
 #include <winrt/base.h>
 #endif
 
@@ -29,6 +30,24 @@ bool read_style(HWND hwnd, int index, LONG_PTR& value) noexcept
     SetLastError(ERROR_SUCCESS);
     value = GetWindowLongPtrW(hwnd, index);
     return value != 0 || GetLastError() == ERROR_SUCCESS;
+}
+
+UINT measure_monitor_dpi(HMONITOR monitor, const PixelRectangle& dwm) noexcept
+{
+    MONITORINFO info{sizeof(info)};
+    if (!monitor || !GetMonitorInfoW(monitor, &info)) return 0;
+    const auto display = pixels(info.rcMonitor);
+    if (!contains_pixels(display, dwm)) return 0;
+    // GetDpiForWindow on a non-per-monitor target returns its own DPI. A
+    // hidden PMv2 window on the same display observes the effective monitor DPI.
+    const HWND observer = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP,
+        static_cast<int>(display.left + display.width() / 2), static_cast<int>(display.top + display.height() / 2),
+        1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!observer) return 0;
+    const UINT dpi = MonitorFromWindow(observer, MONITOR_DEFAULTTONULL) == monitor &&
+        AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(observer), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) ?
+        GetDpiForWindow(observer) : 0;
+    return DestroyWindow(observer) ? dpi : 0;
 }
 
 std::int64_t qpc_time()
@@ -59,8 +78,15 @@ WindowClientArea query_window_client_area(const WindowCandidate& candidate)
         result.dpi_mode = ClientAreaDpiMode::per_monitor_v2;
     else if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))
         result.dpi_mode = ClientAreaDpiMode::per_monitor;
+    else if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE))
+        result.dpi_mode = ClientAreaDpiMode::system_aware;
+    else if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED))
+        result.dpi_mode = ClientAreaDpiMode::unaware_gdi_scaled;
+    else if (AreDpiAwarenessContextsEqual(context, DPI_AWARENESS_CONTEXT_UNAWARE))
+        result.dpi_mode = ClientAreaDpiMode::unaware;
     result.dpi = GetDpiForWindow(hwnd);
-    if (result.dpi_mode == ClientAreaDpiMode::other || (result.dpi != 96 && result.dpi != 192))
+    if (!qualified_window_dpi(result.dpi_mode, result.dpi) ||
+        (result.dpi_mode == ClientAreaDpiMode::system_aware && result.dpi != GetDpiForSystem()))
     {
         result.status = ClientAreaStatus::unsupported_dpi;
         return result;
@@ -104,9 +130,11 @@ WindowClientArea query_window_client_area(const WindowCandidate& candidate)
     });
     result.monitor = reinterpret_cast<std::uintptr_t>(monitor);
     result.maximized = IsZoomed(hwnd) != FALSE;
+    if (needs_matching_monitor_dpi(result.dpi_mode))
+        result.monitor_dpi = measure_monitor_dpi(monitor, result.dwm);
     constexpr LONG_PTR framed = WS_CAPTION | WS_THICKFRAME;
     result.status = qualify_client_area(result.dpi_mode, result.dpi, (result.ex_style & WS_EX_LAYOUTRTL) != 0,
-        (result.style & framed) == framed, result.maximized, result.client, result.dwm, result.displays);
+        (result.style & framed) == framed, result.maximized, result.client, result.dwm, result.displays, result.monitor_dpi);
     if (result.status == ClientAreaStatus::available && !monitor)
         result.status = ClientAreaStatus::unavailable;
     return result;
@@ -248,24 +276,47 @@ PixelRectangle WindowClientAreaGuard::crop(std::int64_t frame_time, std::int32_t
 {
 #if CLIPSS2_AUDIT_FEATURES
     wchar_t audit_mode[16]{};
+    const auto length = clipss2::audit::environment_variable(L"_CLIPSS2_AUDIT_CLIENT_AREA", audit_mode, 16);
+    const std::wstring_view mode{audit_mode, length < 16 ? length : 0};
     if (candidate_.class_name == L"clipss2.ClientAreaFixture" &&
-        clipss2::audit::environment_variable(L"_CLIPSS2_AUDIT_CLIENT_AREA", audit_mode, 16) == 11 &&
-        std::wstring_view{audit_mode, 11} == L"move-return")
+        (mode == L"hold-frame" || mode == L"hold-delayed"))
     {
-        // The external fixture performs both moves while this WGC frame is held.
+        // The external fixture changes its state while this WGC frame is held.
         const auto name = L"Local\\clipss2-client-area-fixture-" + std::to_wstring(candidate_.process_id);
         winrt::handle armed{OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str())};
         winrt::handle unused_frame{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
         if (!armed || !unused_frame || !SetEvent(armed.get()))
             throw DiagnosticError("Client capture audit handshake failed.");
-        wait(unused_frame.get(), std::chrono::seconds{2});
+        const auto hold = mode == L"hold-delayed" ? std::chrono::milliseconds{120} : std::chrono::milliseconds{};
+        if (hold.count()) Sleep(static_cast<DWORD>(hold.count()));
+        wait(unused_frame.get(), std::chrono::seconds{2} - hold);
     }
 #endif
     verify();
     if (frame_time <= earliest_frame_)
         throw DiagnosticError("Client capture frame precedes the geometry observation.");
     frame_time_ = frame_time;
-    return client_frame_crop(initial_.window, initial_.dwm, initial_.client, iw, ih, cw, ch, tw, th);
+    const auto crop = client_frame_crop(initial_.window, initial_.dwm, initial_.client, iw, ih, cw, ch, tw, th);
+#if CLIPSS2_AUDIT_FEATURES
+    wchar_t trace[2]{};
+    if (candidate_.class_name == L"clipss2.ClientAreaFixture" &&
+        clipss2::audit::environment_variable(L"_CLIPSS2_AUDIT_CLIENT_GEOMETRY", trace, 2) == 1 && trace[0] == L'1')
+    {
+        const auto print = [](const char* name, const PixelRectangle& rect) {
+            std::cout << name << "=[" << rect.left << ',' << rect.top << ',' << rect.right << ',' << rect.bottom << ')';
+        };
+        std::cout << "Client geometry audit: worker_pm_v2=" << !!AreDpiAwarenessContextsEqual(
+            GetThreadDpiAwarenessContext(), DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+            << " dpi=" << initial_.dpi << " item=" << iw << 'x' << ih
+            << " content=" << cw << 'x' << ch << " texture=" << tw << 'x' << th;
+        print(" window", initial_.window);
+        print(" dwm", initial_.dwm);
+        print(" physical_client", initial_.client);
+        print(" gpu_crop", crop);
+        std::cout << '\n';
+    }
+#endif
+    return crop;
 }
 
 void WindowClientAreaGuard::verify_before_output() const

@@ -37,7 +37,7 @@ constexpr int hud_offset_dip = 16;
 constexpr std::size_t z_order_iteration_limit = 4096;
 constexpr UINT_PTR lost_release_timer_id = 1;
 constexpr UINT lost_release_interval_ms = 250;
-constexpr UINT_PTR client_preview_timer_id = 2;
+constexpr UINT_PTR preview_timer_id = 2;
 
 std::wstring ascii_wide(std::string_view value)
 {
@@ -98,9 +98,10 @@ using namespace selector_resources;
 
 struct LiveBounds
 {
-    WindowBounds bounds;
-    HWND window{};
+    PixelRectangle bounds;
+    UINT dpi{};
     bool used_dwm{};
+    bool operator==(const LiveBounds&) const = default;
 };
 
 struct StatusLayout
@@ -133,9 +134,11 @@ std::optional<LiveBounds> live_bounds(const WindowCandidate& candidate)
                   << static_cast<std::uint32_t>(dwm_result) << std::dec
                   << ", GetWindowRect succeeded\n";
     }
-    WindowBounds bounds{rectangle.left, rectangle.top, rectangle.right, rectangle.bottom};
-    if (bounds.empty()) return std::nullopt;
-    return LiveBounds{bounds, window, used_dwm};
+    const PixelRectangle bounds{rectangle.left, rectangle.top, rectangle.right, rectangle.bottom};
+    if (!positive_pixels(bounds)) return std::nullopt;
+    const auto dpi = GetDpiForWindow(window);
+    if (!dpi) return std::nullopt;
+    return LiveBounds{bounds, dpi, used_dwm};
 }
 
 class SelectorUi final
@@ -228,7 +231,8 @@ public:
         UpdateWindow(status_.get());
         SetFocus(status_.get());
         ready_ = true;
-        update_preview_timer();
+        if (!SetTimer(status_.get(), preview_timer_id, 120, nullptr))
+            winrt::throw_last_error();
         std::cout << "Status keyboard focus: "
                   << (GetFocus() == status_.get() ? "acquired" : "not acquired") << '\n';
         std::cout << "Target click forwarded: no\n";
@@ -412,10 +416,7 @@ private:
                 const bool modified = (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
                     (GetKeyState(VK_MENU) & 0x8000) != 0;
                 if (ready_ && toggle_window_capture_area(capture_area_, gesture_.active(), repeated, modified))
-                {
-                    update_preview_timer();
                     (void)show_current_or_advance(true);
-                }
                 return 0;
             }
             if (word == 'C')
@@ -523,9 +524,9 @@ private:
                 recover_lost_release();
                 return 0;
             }
-            if (word == client_preview_timer_id)
+            if (word == preview_timer_id)
             {
-                if (ready_ && capture_area_ == WindowCaptureArea::client_area_only && refresh_client_preview())
+                if (ready_ && refresh_selected_geometry())
                     refresh_pressed_visual();
                 return 0;
             }
@@ -692,21 +693,14 @@ private:
             ShowWindow(tint_.get(), SW_HIDE);
             return;
         }
-        const UINT target_dpi = std::max(GetDpiForWindow(live_->window), 96U);
+        const UINT target_dpi = std::max(live_->dpi, 96U);
         const int base_border = gesture_.active() ? 6 : 4;
         border_thickness_ = std::max(MulDiv(base_border, static_cast<int>(target_dpi), 96), 2);
-        const auto& window = live_->bounds;
-        const auto& client = client_preview_.client;
-        const auto bounds = capture_area_ == WindowCaptureArea::client_area_only ?
-            WindowBounds{client.left, client.top, client.right, client.bottom} : window;
-        const int highlight_width = bounds.right - bounds.left + border_thickness_ * 2;
-        const int highlight_height = bounds.bottom - bounds.top + border_thickness_ * 2;
-        if (!SetWindowPos(
-                highlight_.get(), HWND_TOPMOST,
-                bounds.left - border_thickness_, bounds.top - border_thickness_,
-                highlight_width, highlight_height,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW))
-            winrt::throw_last_error();
+        const bool client_only = capture_area_ == WindowCaptureArea::client_area_only;
+        const auto& bounds = client_only ? client_preview_.client : live_->bounds;
+        // Keep the client outline inside the selected pixels, including at the
+        // perimeter of a display. The whole-window outline keeps its padding.
+        const int padding = client_only ? 0 : border_thickness_;
 
         if (!SetWindowPos(
                 tint_.get(), HWND_TOPMOST,
@@ -718,16 +712,13 @@ private:
             ShowWindow(tint_.get(), SW_SHOWNOACTIVATE);
         else
             ShowWindow(tint_.get(), SW_HIDE);
-    }
-
-    void update_preview_timer()
-    {
-        if (capture_area_ == WindowCaptureArea::client_area_only)
-        {
-            if (!SetTimer(status_.get(), client_preview_timer_id, 120, nullptr))
-                winrt::throw_last_error();
-        }
-        else KillTimer(status_.get(), client_preview_timer_id);
+        // The outline must remain above the pressed tint where they overlap.
+        if (!SetWindowPos(highlight_.get(), HWND_TOPMOST,
+                bounds.left - padding, bounds.top - padding,
+                bounds.right - bounds.left + 2 * padding,
+                bounds.bottom - bounds.top + 2 * padding,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW))
+            winrt::throw_last_error();
     }
 
     bool refresh_client_preview()
@@ -739,6 +730,16 @@ private:
             preview.client != client_preview_.client || preview.dpi != client_preview_.dpi;
         client_preview_ = std::move(preview);
         return changed;
+    }
+
+    bool refresh_selected_geometry()
+    {
+        const auto* current = session_.selected_candidate();
+        auto geometry = current ? live_bounds(*current) : std::nullopt;
+        const bool bounds_changed = live_ != geometry;
+        live_ = geometry;
+        const bool client_changed = refresh_client_preview();
+        return bounds_changed || client_changed;
     }
 
     void position_status(ScreenPosition cursor)
@@ -943,11 +944,12 @@ private:
         if (color == transparency_key || color == RGB(0, 0, 0))
             color = RGB(0, 120, 215);
         const OwnedBrush border{color};
-        RECT top{0, 0, client.right, border_thickness_};
-        RECT bottom{0, client.bottom - border_thickness_, client.right, client.bottom};
-        RECT left{0, border_thickness_, border_thickness_, client.bottom - border_thickness_};
-        RECT right{client.right - border_thickness_, border_thickness_,
-                   client.right, client.bottom - border_thickness_};
+        const auto stroke = std::min({static_cast<LONG>(border_thickness_), client.right, client.bottom});
+        const auto bottom_start = std::max(stroke, client.bottom - stroke);
+        RECT top{0, 0, client.right, stroke};
+        RECT bottom{0, bottom_start, client.right, client.bottom};
+        RECT left{0, stroke, stroke, bottom_start};
+        RECT right{std::max(stroke, client.right - stroke), stroke, client.right, bottom_start};
         FillRect(context, &top, border.get());
         FillRect(context, &bottom, border.get());
         FillRect(context, &left, border.get());
@@ -967,14 +969,12 @@ private:
         // candidate, but this Confirm action can only ever confirm this copy.
         const WindowCandidate selected = *current;
         const auto selected_area = area.value_or(capture_area_);
-        if (selected_area == WindowCaptureArea::client_area_only)
+        if (refresh_selected_geometry() || !live_ ||
+            (selected_area == WindowCaptureArea::client_area_only && client_preview_.status != ClientAreaStatus::available))
         {
-            (void)refresh_client_preview();
-            if (client_preview_.status != ClientAreaStatus::available)
-            {
-                refresh_pressed_visual();
-                return;
-            }
+            // A confirmation of the old preview cannot authorize a different rectangle.
+            refresh_pressed_visual();
+            return;
         }
         const auto selected_cursor = include_cursor.value_or(cursor_policy_.include_cursor());
         const auto selected_destination = destination.value_or(destination_policy_.destination());
@@ -1166,12 +1166,11 @@ private:
 
     void refresh_pressed_visual()
     {
-        if (live_)
-        {
-            position_highlight();
-            InvalidateRect(highlight_.get(), nullptr, TRUE);
-            InvalidateRect(tint_.get(), nullptr, TRUE);
-        }
+        position_highlight();
+        InvalidateRect(highlight_.get(), nullptr, TRUE);
+        InvalidateRect(tint_.get(), nullptr, TRUE);
+        UpdateWindow(highlight_.get());
+        UpdateWindow(tint_.get());
         position_status(cursor_position());
         InvalidateRect(status_.get(), nullptr, TRUE);
         UpdateWindow(status_.get());
@@ -1230,7 +1229,7 @@ private:
     void close_windows() noexcept
     {
         ready_ = false;
-        if (status_.get()) KillTimer(status_.get(), client_preview_timer_id);
+        if (status_.get()) KillTimer(status_.get(), preview_timer_id);
         stop_lost_release_watchdog();
         if (tint_.get() != nullptr) ShowWindow(tint_.get(), SW_HIDE);
         if (highlight_.get() != nullptr) ShowWindow(highlight_.get(), SW_HIDE);

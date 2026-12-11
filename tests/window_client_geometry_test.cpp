@@ -45,6 +45,7 @@ int main()
         check(qualify_client_area(Mode::per_monitor_v2, 96, false, false, false, client, dwm, displays) == Status::available);
         check(qualify_client_area(Mode::per_monitor_v2, 144, false, true, false, client, dwm, displays) == Status::unsupported_dpi);
         check(qualify_client_area(Mode::per_monitor_v2, 120, false, true, false, client, dwm, displays) == Status::unsupported_dpi);
+        check(qualify_client_area(Mode::per_monitor, 168, false, true, false, client, dwm, displays) == Status::unsupported_dpi);
         check(qualify_client_area(Mode::other, 96, false, true, false, client, dwm, displays) == Status::unsupported_dpi);
         check(qualify_client_area(Mode::per_monitor_v2, 192, false, true, false, client, dwm, gap) == Status::outside_displays);
         const PixelRectangle single{-5, -5, -1, 7}, single_window{-8, -8, 0, 8};
@@ -57,6 +58,26 @@ int main()
             check(qualify_client_area(mode, 96, rtl, true, false, single, dwm, displays) == Status::unsupported_window);
         }
         check(qualify_client_area(Mode::per_monitor, 192, true, true, false, single, single_window, displays) == Status::unsupported_window);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, single, single_window, displays, 192) == Status::available);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, single, single_window, displays, 96) == Status::unsupported_dpi);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, single, single_window, displays) == Status::unsupported_dpi);
+        check(qualify_client_area(Mode::system_aware, 96, false, true, false, single, single_window, displays, 96) == Status::unsupported_dpi);
+        check(qualify_client_area(Mode::system_aware, 192, true, true, false, single, single_window, displays, 192) == Status::unsupported_window);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, true, single, single_window, displays, 192) == Status::unsupported_window);
+        check(qualify_client_area(Mode::system_aware, 192, false, false, false, single, single_window, displays, 192) == Status::unsupported_window);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, client, dwm, displays, 192) == Status::unsupported_window);
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, client, dwm, gap, 192) == Status::outside_displays);
+        for (const auto mode : {Mode::unaware, Mode::unaware_gdi_scaled})
+        {
+            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 96) == Status::available);
+            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 192) == Status::unsupported_dpi);
+            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays) == Status::unsupported_dpi);
+            check(qualify_client_area(mode, 96, true, true, false, single, single_window, displays, 96) == Status::unsupported_window);
+            check(qualify_client_area(mode, 96, false, true, true, single, single_window, displays, 96) == Status::unsupported_window);
+            check(qualify_client_area(mode, 96, false, false, false, single, single_window, displays, 96) == Status::unsupported_window);
+        }
+        check(qualify_client_area(Mode::system_aware, 192, false, true, false, single_window, single_window,
+            displays, 192) == Status::unsupported_window);
         check(client_frame_crop(window, dwm, client, 61, 51, 61, 51, 70, 60) == PixelRectangle{2, 9, 59, 50});
         check(client_frame_crop(window, dwm, {-30, -16, -29, -15}, 61, 51, 61, 51, 61, 51) == PixelRectangle{0, 0, 1, 1});
         check(client_frame_crop(window, dwm, {30, 34, 31, 35}, 61, 51, 61, 51, 70, 60) == PixelRectangle{60, 50, 61, 51});

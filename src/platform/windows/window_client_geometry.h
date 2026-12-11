@@ -8,8 +8,27 @@
 
 namespace clipss2::platform::windows
 {
-enum class ClientAreaDpiMode { other, per_monitor, per_monitor_v2 };
+enum class ClientAreaDpiMode { other, per_monitor, per_monitor_v2, system_aware, unaware, unaware_gdi_scaled };
 enum class ClientAreaStatus { available, unsupported_dpi, unsupported_window, outside_displays, unavailable };
+
+[[nodiscard]] inline bool needs_matching_monitor_dpi(ClientAreaDpiMode mode) noexcept
+{
+    return mode == ClientAreaDpiMode::system_aware || mode == ClientAreaDpiMode::unaware ||
+        mode == ClientAreaDpiMode::unaware_gdi_scaled;
+}
+
+[[nodiscard]] inline bool qualified_window_dpi(ClientAreaDpiMode mode, unsigned dpi) noexcept
+{
+    switch (mode)
+    {
+    case ClientAreaDpiMode::per_monitor:
+    case ClientAreaDpiMode::per_monitor_v2: return dpi == 96 || dpi == 192;
+    case ClientAreaDpiMode::system_aware: return dpi == 192;
+    case ClientAreaDpiMode::unaware:
+    case ClientAreaDpiMode::unaware_gdi_scaled: return dpi == 96;
+    default: return false;
+    }
+}
 
 [[nodiscard]] inline bool contains_pixels(const PixelRectangle& outer, const PixelRectangle& inner) noexcept
 {
@@ -57,22 +76,26 @@ enum class ClientAreaStatus { available, unsupported_dpi, unsupported_window, ou
 
 [[nodiscard]] inline ClientAreaStatus qualify_client_area(ClientAreaDpiMode mode, unsigned dpi,
     bool rtl, bool ordinary_frame, bool maximized, const PixelRectangle& client,
-    const PixelRectangle& visible_window, std::span<const PixelRectangle> displays)
+    const PixelRectangle& visible_window, std::span<const PixelRectangle> displays,
+    unsigned monitor_dpi = 0)
 {
-    if ((mode != ClientAreaDpiMode::per_monitor && mode != ClientAreaDpiMode::per_monitor_v2) ||
-        (dpi != 96 && dpi != 192))
-        return ClientAreaStatus::unsupported_dpi;
+    if (!qualified_window_dpi(mode, dpi)) return ClientAreaStatus::unsupported_dpi;
     if (!positive_pixels(client)) return ClientAreaStatus::unavailable;
     if (!covered_by_displays(client, displays)) return ClientAreaStatus::outside_displays;
-    if (mode == ClientAreaDpiMode::per_monitor && rtl)
+    if (mode != ClientAreaDpiMode::per_monitor_v2 && rtl)
         return ClientAreaStatus::unsupported_window;
-    if (mode == ClientAreaDpiMode::per_monitor || rtl)
+    if (mode != ClientAreaDpiMode::per_monitor_v2 || rtl)
     {
         if (!ordinary_frame || maximized ||
             std::none_of(displays.begin(), displays.end(), [&](const auto& display) {
                 return contains_pixels(display, visible_window);
             }))
             return ClientAreaStatus::unsupported_window;
+    }
+    if (needs_matching_monitor_dpi(mode))
+    {
+        if (client.top <= visible_window.top) return ClientAreaStatus::unsupported_window;
+        if (monitor_dpi != dpi) return ClientAreaStatus::unsupported_dpi;
     }
     return ClientAreaStatus::available;
 }

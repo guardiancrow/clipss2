@@ -20,7 +20,7 @@ struct WindowClientArea
     DWORD thread{};
     LONG_PTR style{}, ex_style{};
     ClientAreaDpiMode dpi_mode{};
-    UINT dpi{};
+    UINT dpi{}, monitor_dpi{};
     bool maximized{};
     bool operator==(const WindowClientArea&) const = default;
 };

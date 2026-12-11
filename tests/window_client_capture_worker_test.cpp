@@ -20,8 +20,11 @@ constexpr wchar_t fixture_class[] = L"clipss2.ClientAreaFixture";
 constexpr UINT_PTR move_timer = 1;
 constexpr std::array edge_colors{RGB(232, 21, 34), RGB(33, 222, 43), RGB(23, 41, 236), RGB(235, 171, 19)};
 HANDLE armed{};
-bool returned{};
-std::chrono::steady_clock::time_point returned_at;
+enum class FixtureChange { move, resize, move_return, dpi, destroy };
+FixtureChange fixture_change{};
+POINT next_monitor{};
+bool changed{};
+std::chrono::steady_clock::time_point changed_at;
 
 void check(bool condition, const char* message)
 {
@@ -56,11 +59,33 @@ LRESULT CALLBACK fixture_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         KillTimer(hwnd, move_timer);
         RECT r{}, after{};
         constexpr UINT flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-        returned = GetWindowRect(hwnd, &r) &&
-            SetWindowPos(hwnd, nullptr, r.left + 19, r.top + 11, 0, 0, flags) &&
-            SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, flags) &&
-            GetWindowRect(hwnd, &after) && EqualRect(&r, &after);
-        returned_at = std::chrono::steady_clock::now();
+        if (GetWindowRect(hwnd, &r))
+        {
+            const UINT dpi = GetDpiForWindow(hwnd);
+            switch (fixture_change)
+            {
+            case FixtureChange::move:
+                changed = SetWindowPos(hwnd, nullptr, r.left + 19, r.top + 11, 0, 0, flags) != FALSE;
+                break;
+            case FixtureChange::resize:
+                changed = SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left + 19, r.bottom - r.top + 11,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+                break;
+            case FixtureChange::move_return:
+                changed = SetWindowPos(hwnd, nullptr, r.left + 19, r.top + 11, 0, 0, flags) &&
+                    SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, flags) &&
+                    GetWindowRect(hwnd, &after) && EqualRect(&r, &after);
+                break;
+            case FixtureChange::dpi:
+                changed = SetWindowPos(hwnd, nullptr, next_monitor.x, next_monitor.y, 0, 0, flags) &&
+                    GetDpiForWindow(hwnd) != dpi;
+                break;
+            case FixtureChange::destroy:
+                changed = DestroyWindow(hwnd) != FALSE;
+                break;
+            }
+        }
+        changed_at = std::chrono::steady_clock::now();
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -118,6 +143,77 @@ std::size_t output_count(const std::filesystem::path& directory)
 {
     return static_cast<std::size_t>(std::distance(std::filesystem::directory_iterator{directory},
         std::filesystem::directory_iterator{}));
+}
+
+void check_client_png(const std::filesystem::path& directory, const WindowClientArea& geometry)
+{
+    check(output_count(directory) == 1, "Expected one cropped PNG.");
+    const auto image = clipss2::codec::png::decode_rgba8_png(std::filesystem::directory_iterator{directory}->path());
+    check(image.width == geometry.client.width() && image.height == geometry.client.height(), "Cropped PNG dimensions differ.");
+    check_pixel(image, 0, image.height / 2, edge_colors[0]);
+    check_pixel(image, image.width / 2, 0, edge_colors[1]);
+    check_pixel(image, image.width - 1, image.height / 2, edge_colors[2]);
+    check_pixel(image, image.width / 2, image.height - 1, edge_colors[3]);
+}
+
+struct DisplayPosition { POINT point; UINT dpi; };
+
+std::optional<DisplayPosition> different_dpi_position(const WindowClientArea& current)
+{
+    for (const auto& display : current.displays)
+    {
+        const POINT point{display.left + 100, display.top + 110};
+        if (MonitorFromPoint(point, MONITOR_DEFAULTTONULL) == reinterpret_cast<HMONITOR>(current.monitor)) continue;
+        const HWND tool = CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP,
+            point.x, point.y, 48, 48, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        check(tool != nullptr, "Cannot measure the secondary display DPI.");
+        const auto dpi = GetDpiForWindow(tool);
+        DestroyWindow(tool);
+        if (dpi && dpi != current.dpi) return DisplayPosition{point, dpi};
+    }
+    return {};
+}
+
+void check_worker_change(const std::filesystem::path& audit_worker, CaptureWorkerRequest request,
+    FixtureChange change, const char* name, std::optional<POINT> position = {})
+{
+    Fixture fixture(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    request.hwnd_value = reinterpret_cast<std::uintptr_t>(fixture.hwnd);
+    const WindowCandidate candidate{request.hwnd_value, L"", request.expected_class, request.expected_process_id};
+    const auto preview = query_window_client_area(candidate);
+    const auto& directory = request.file_output->directory;
+    const auto files = output_count(directory);
+    const auto sequence = GetClipboardSequenceNumber();
+    const auto event_name = L"Local\\clipss2-client-area-fixture-" + std::to_wstring(GetCurrentProcessId());
+    winrt::handle signal{CreateEventW(nullptr, TRUE, FALSE, event_name.c_str())};
+    check(bool(signal), "Cannot create fixture readiness event.");
+    armed = signal.get();
+    changed = false;
+    fixture_change = change;
+    if (position) next_monitor = *position;
+    check(SetTimer(fixture.hwnd, move_timer, 10, nullptr) != 0, "Cannot arm the change timer.");
+    const auto mode = change == FixtureChange::move_return ? L"hold-delayed" : L"hold-frame";
+    check(SetEnvironmentVariableW(L"_CLIPSS2_AUDIT_CLIENT_AREA", mode), "Cannot arm the worker test.");
+    const auto result = launch_capture_worker_at(audit_worker, request);
+    SetEnvironmentVariableW(L"_CLIPSS2_AUDIT_CLIENT_AREA", nullptr);
+    armed = nullptr;
+    if (IsWindow(fixture.hwnd)) KillTimer(fixture.hwnd, move_timer);
+    else fixture.hwnd = nullptr;
+    check(changed, "Synthetic state change did not complete.");
+    if (change == FixtureChange::move_return)
+        check(query_window_client_area(candidate) == preview, "Synthetic move did not return to its original state.");
+    const bool stopped_by_deadline = change == FixtureChange::destroy &&
+        result.status == CaptureWorkerClientStatus::timeout && result.forced_termination;
+    if (result.status != CaptureWorkerClientStatus::capture_failure && !stopped_by_deadline)
+        throw std::runtime_error(std::string{"Unexpected Worker result after "} + name + ": " +
+            capture_worker_client_status_name(result.status) + " / " + result.diagnostic);
+    if (!stopped_by_deadline)
+        check(std::chrono::steady_clock::now() - changed_at < std::chrono::milliseconds{1750},
+            "Worker reached the audit timeout instead of rejecting the event.");
+    check(output_count(directory) == files && GetClipboardSequenceNumber() == sequence,
+        "Synthetic state change updated an output.");
+    std::cout << "Worker rejected " << name << " without updating file or Clipboard"
+        << (stopped_by_deadline ? " (existing Worker deadline)\n" : "\n");
 }
 
 void test_titlebar_selection(const std::filesystem::path& executable, HWND target,
@@ -193,20 +289,38 @@ void test_titlebar_selection(const std::filesystem::path& executable, HWND targe
               "Selector message failed.");
     };
     send(shield, WM_MOUSEMOVE);
-    send(status, WM_KEYDOWN, 'A');
+    constexpr UINT move_flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    check(SetWindowPos(target, nullptr, preview.window.left + 25, preview.window.top + 21, 0, 0, move_flags),
+        "Cannot move the selected fixture while the selector is open.");
+    winrt::check_hresult(DwmFlush());
+    const WindowCandidate candidate{reinterpret_cast<std::uintptr_t>(target), L"", fixture_class, GetCurrentProcessId()};
+    const auto moved = query_window_client_area(candidate);
+    check(moved.status == ClientAreaStatus::available && moved.client != preview.client, "Fixture geometry did not change.");
     RECT before{}, after{};
-    const auto border = MulDiv(4, static_cast<int>(preview.dpi), 96);
+    const auto border = MulDiv(4, static_cast<int>(moved.dpi), 96);
+    const RECT entire{moved.dwm.left - border, moved.dwm.top - border, moved.dwm.right + border, moved.dwm.bottom + border};
+    bool updated{};
+    for (int attempt = 0; attempt < 60 && !updated; ++attempt)
+    {
+        updated = GetWindowRect(frame, &after) && EqualRect(&after, &entire);
+        if (!updated) Sleep(25);
+    }
+    check(updated, "Entire-window frame did not follow the selected window without new input.");
+    const POINT moved_title{moved.client.left + 60, (moved.client.top + moved.dwm.top) / 2};
+    check(SetCursorPos(moved_title.x, moved_title.y), "Cannot point at the moved title bar.");
+    send(shield, WM_MOUSEMOVE);
+    send(status, WM_KEYDOWN, 'A');
     check(IsWindowVisible(frame) && GetWindowRect(frame, &before) &&
-        before.left == preview.client.left - border && before.top == preview.client.top - border &&
-        before.right == preview.client.right + border && before.bottom == preview.client.bottom + border,
+        before.left == moved.client.left && before.top == moved.client.top &&
+        before.right == moved.client.right && before.bottom == moved.client.bottom,
         "A did not move the selection frame to the four client edges.");
     send(status, WM_KEYDOWN, 'A', LPARAM{1} << 30);
     check(GetWindowRect(frame, &after) && EqualRect(&before, &after), "A repeated while held.");
     send(shield, WM_LBUTTONDOWN, MK_LBUTTON);
     send(status, WM_KEYDOWN, 'A');
     check(IsWindowVisible(tint) && GetWindowRect(tint, &after) &&
-        after.left == preview.client.left && after.top == preview.client.top &&
-        after.right == preview.client.right && after.bottom == preview.client.bottom,
+        after.left == moved.client.left && after.top == moved.client.top &&
+        after.right == moved.client.right && after.bottom == moved.client.bottom,
         "The title-bar press did not retain the client area tint.");
     send(shield, WM_LBUTTONUP);
     check(WaitForSingleObject(process.handle.get(), 4000) == WAIT_OBJECT_0, "Selector did not confirm on title-bar release.");
@@ -267,42 +381,85 @@ int wmain(int argc, wchar_t** argv)
         request.file_output = FileOutputOptions{directory.path, FilenamePolicy::sequence, false};
         auto result = launch_capture_worker_at(product, request);
         check(result.status == CaptureWorkerClientStatus::success, "Stable client capture failed.");
-        check(output_count(directory.path) == 1, "Expected one cropped PNG.");
-        const auto image = clipss2::codec::png::decode_rgba8_png(std::filesystem::directory_iterator{directory.path}->path());
-        check(image.width == preview.client.width() && image.height == preview.client.height(),
-            "Cropped PNG dimensions differ.");
-        check_pixel(image, 0, image.height / 2, edge_colors[0]);
-        check_pixel(image, image.width / 2, 0, edge_colors[1]);
-        check_pixel(image, image.width - 1, image.height / 2, edge_colors[2]);
-        check_pixel(image, image.width / 2, image.height - 1, edge_colors[3]);
+        check_client_png(directory.path, preview);
 
         request.destination = clipss2::capture::CaptureDestination::both;
         const auto sequence = GetClipboardSequenceNumber();
-        {
-            const auto name = L"Local\\clipss2-client-area-fixture-" + std::to_wstring(GetCurrentProcessId());
-            winrt::handle signal{CreateEventW(nullptr, TRUE, FALSE, name.c_str())};
-            check(bool(signal), "Cannot create fixture readiness event.");
-            armed = signal.get();
-            check(SetTimer(fixture.hwnd, move_timer, 10, nullptr) != 0, "Cannot arm the move timer.");
-            check(SetEnvironmentVariableW(L"_CLIPSS2_AUDIT_CLIENT_AREA", L"move-return"), "Cannot arm worker test.");
-            result = launch_capture_worker_at(argv[1], request);
-            SetEnvironmentVariableW(L"_CLIPSS2_AUDIT_CLIENT_AREA", nullptr);
-            KillTimer(fixture.hwnd, move_timer);
-            armed = nullptr;
-            check(returned && query_window_client_area(candidate) == preview, "Synthetic move and return did not complete.");
-            check(result.status == CaptureWorkerClientStatus::capture_failure, "Worker accepted a move and return.");
-            check(std::chrono::steady_clock::now() - returned_at < std::chrono::milliseconds{1750},
-                "Worker reached the audit timeout instead of rejecting the event.");
-            check(output_count(directory.path) == 1 && GetClipboardSequenceNumber() == sequence,
-                "Move and return updated an output.");
-        }
+        check_worker_change(argv[1], request, FixtureChange::move, "move");
+        check_worker_change(argv[1], request, FixtureChange::resize, "resize");
+        check_worker_change(argv[1], request, FixtureChange::move_return, "move and return with delayed dispatch");
+        check_worker_change(argv[1], request, FixtureChange::destroy, "destruction");
+        const auto other_display = different_dpi_position(preview);
+        if (other_display)
+            check_worker_change(argv[1], request, FixtureChange::dpi, "monitor transition with a measured DPI change", other_display->point);
+        else std::cout << "NOT RUN: transition to a display with a different DPI\n";
         {
             Fixture system(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
             request.hwnd_value = reinterpret_cast<std::uintptr_t>(system.hwnd);
-            result = launch_capture_worker_at(product, request);
-            check(result.status == CaptureWorkerClientStatus::capture_failure, "Worker accepted unsupported awareness.");
-            check(output_count(directory.path) == 1 && GetClipboardSequenceNumber() == sequence,
-                "Unsupported target updated an output.");
+            if (preview.dpi == 192 && GetDpiForWindow(system.hwnd) == 192)
+            {
+                const TestDirectory same_dpi;
+                auto matched = request;
+                matched.destination = clipss2::capture::CaptureDestination::file;
+                matched.file_output = FileOutputOptions{same_dpi.path, FilenamePolicy::sequence, false};
+                result = launch_capture_worker_at(product, matched);
+                check(result.status == CaptureWorkerClientStatus::success, "Worker rejected matching System-aware DPI.");
+                const auto geometry = query_window_client_area({request.hwnd_value, L"", fixture_class, GetCurrentProcessId()});
+                check_client_png(same_dpi.path, geometry);
+                std::cout << "PASS System-aware matching 192 DPI dimensions and four edge pixels\n";
+            }
+            else std::cout << "NOT RUN: System-aware matching 192 DPI\n";
+            if (other_display && GetDpiForWindow(system.hwnd) == preview.dpi)
+            {
+                check(SetWindowPos(system.hwnd, nullptr, other_display->point.x, other_display->point.y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE), "Cannot move System-aware fixture to the other display.");
+                result = launch_capture_worker_at(product, request);
+                check(result.status == CaptureWorkerClientStatus::capture_failure, "Worker accepted System-aware mismatched DPI.");
+                check(output_count(directory.path) == 1 && GetClipboardSequenceNumber() == sequence,
+                    "System-aware mismatched DPI updated an output.");
+                std::cout << "PASS System-aware mismatched DPI rejected without output\n";
+            }
+            else std::cout << "NOT RUN: System-aware mismatched DPI\n";
+        }
+        for (const auto awareness : {DPI_AWARENESS_CONTEXT_UNAWARE, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED})
+        {
+            Fixture unaware(awareness);
+            check(AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(unaware.hwnd), awareness),
+                "Fixture did not acquire the requested awareness context.");
+            request.hwnd_value = reinterpret_cast<std::uintptr_t>(unaware.hwnd);
+            const auto verify = [&](UINT monitor_dpi) {
+                const auto geometry = query_window_client_area({request.hwnd_value, L"", fixture_class, GetCurrentProcessId()});
+                if (monitor_dpi == 96)
+                {
+                    check(geometry.status == ClientAreaStatus::available, "Preview rejected an unscaled unaware window.");
+                    const TestDirectory same_dpi;
+                    auto matched = request;
+                    matched.destination = clipss2::capture::CaptureDestination::file;
+                    matched.file_output = FileOutputOptions{same_dpi.path, FilenamePolicy::sequence, false};
+                    const auto capture = launch_capture_worker_at(product, matched);
+                    check(capture.status == CaptureWorkerClientStatus::success, "Worker rejected an unscaled unaware window.");
+                    check_client_png(same_dpi.path, geometry);
+                }
+                else
+                {
+                    check(geometry.status == ClientAreaStatus::unsupported_dpi, "Preview accepted a scaled unaware window.");
+                    const auto capture = launch_capture_worker_at(product, request);
+                    check(capture.status == CaptureWorkerClientStatus::capture_failure &&
+                        output_count(directory.path) == 1 && GetClipboardSequenceNumber() == sequence,
+                        "Scaled unaware window updated an output.");
+                }
+                std::cout << "PASS " << (awareness == DPI_AWARENESS_CONTEXT_UNAWARE ? "DPI-unaware" : "GDI-scaled")
+                    << " at monitor DPI " << monitor_dpi << (monitor_dpi == 96 ? " four edges\n" : " rejected without output\n");
+            };
+            verify(preview.dpi);
+            if (other_display)
+            {
+                check(SetWindowPos(unaware.hwnd, nullptr, other_display->point.x, other_display->point.y, 401, 301,
+                    SWP_NOZORDER | SWP_NOACTIVATE), "Cannot move unaware fixture to the other display.");
+                RedrawWindow(unaware.hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+                winrt::check_hresult(DwmFlush());
+                verify(other_display->dpi);
+            }
         }
         request.hwnd_value = candidate.hwnd_value;
         const int outside = GetSystemMetrics(SM_XVIRTUALSCREEN) - 35;
