@@ -296,6 +296,7 @@ set(CLIPSS2_PRODUCT_SOURCES
     src/platform/windows/tray_icon.h
     src/platform/windows/window_candidates.cpp
     src/platform/windows/window_target_validation.cpp
+    src/platform/windows/window_client_area.cpp
     src/platform/windows/window_candidates.h
     src/platform/windows/window_selection.cpp
     src/platform/windows/product_settings.cpp
@@ -504,6 +505,14 @@ if(BUILD_TESTING)
         clipss2_png_codec clipss2_jpeg_codec clipss2_webp_codec clipss2_avif_codec clipss2_jxl_codec d3d11 dxgi windowsapp)
     clipss2_configure_cpp_target(clipss2_frame_geometry_test)
     add_test(NAME frame_geometry COMMAND clipss2_frame_geometry_test)
+    add_executable(clipss2_window_client_geometry_test tests/window_client_geometry_test.cpp
+        src/platform/windows/error_diagnostics.cpp)
+    target_include_directories(clipss2_window_client_geometry_test PRIVATE src)
+    target_compile_definitions(clipss2_window_client_geometry_test PRIVATE
+        CLIPSS2_AUDIT_FEATURES=0 WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(clipss2_window_client_geometry_test PRIVATE clipss2_unicode_diagnostics windowsapp dxgi)
+    clipss2_configure_cpp_target(clipss2_window_client_geometry_test)
+    add_test(NAME window_client_geometry COMMAND clipss2_window_client_geometry_test)
     add_executable(clipss2_ui_localization_test tests/ui_localization_test.cpp)
     target_link_libraries(clipss2_ui_localization_test PRIVATE clipss2_ui_windows_audit)
     clipss2_configure_cpp_target(clipss2_ui_localization_test)
@@ -769,6 +778,28 @@ if(BUILD_TESTING)
     target_compile_definitions(clipss2_capture_worker_client_test PRIVATE CLIPSS2_AUDIT_FEATURES=1)
     clipss2_configure_cpp_target(clipss2_capture_worker_client_test)
     add_test(NAME capture_worker_client COMMAND clipss2_capture_worker_client_test)
+    add_executable(clipss2_window_client_capture_worker_test
+        tests/window_client_capture_worker_test.cpp
+        src/capture/capture_destination.cpp
+        src/platform/windows/capture_worker_client.cpp
+        src/platform/windows/capture_worker_protocol.cpp
+        src/platform/windows/error_diagnostics.cpp
+        src/platform/windows/window_candidates.cpp
+        src/platform/windows/window_selection.cpp
+        src/platform/windows/window_client_area.cpp)
+    target_include_directories(clipss2_window_client_capture_worker_test PRIVATE src)
+    target_compile_definitions(clipss2_window_client_capture_worker_test PRIVATE
+        CLIPSS2_AUDIT_FEATURES=1 UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(clipss2_window_client_capture_worker_test PRIVATE clipss2_unicode_diagnostics
+        clipss2_jpeg_codec clipss2_png_codec user32 gdi32 dwmapi windowsapp)
+    clipss2_configure_cpp_target(clipss2_window_client_capture_worker_test)
+    add_dependencies(clipss2_window_client_capture_worker_test clipss2 clipss2_audit_fixture)
+    add_test(NAME window_client_capture_worker COMMAND clipss2_window_client_capture_worker_test
+        $<TARGET_FILE:clipss2_audit_fixture> $<TARGET_FILE:clipss2>)
+    add_test(NAME window_client_selection_ui COMMAND clipss2_window_client_capture_worker_test
+        $<TARGET_FILE:clipss2_audit_fixture> --selector)
+    set_tests_properties(window_client_capture_worker window_client_selection_ui PROPERTIES
+        SKIP_RETURN_CODE 77 RUN_SERIAL TRUE TIMEOUT 60)
 endif()
 
 if(BUILD_TESTING AND clipss2_maint_codec_scope MATCHES "^(sec-br[12]|icon-v012|sec-maint-v013-3[abcdef])$")

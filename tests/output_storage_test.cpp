@@ -178,11 +178,11 @@ int main()
         raw(local, "broken"); store = resolve_settings_store(exe, fallback);
         require(store.mode == SettingsMode::portable && user_resolutions == calls);
         require(load_product_settings(store.path).status == SettingsStatus::invalid_settings);
-        raw(local, "schema_version=8\nfuture=yes\n");
+        raw(local, "schema_version=9\nfuture=yes\n");
         store = resolve_settings_store(exe, fallback);
         require(!load_product_settings(store.path).persistence_enabled);
         require(!write_product_settings(store.path, {}).persisted && text(user) == user_before);
-        require(text(local) == "schema_version=8\nfuture=yes\n");
+        require(text(local) == "schema_version=9\nfuture=yes\n");
         raw(local, serialize_product_settings({}));
         const auto locked = CreateFileW(local.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
         require(locked != INVALID_HANDLE_VALUE);
@@ -193,7 +193,7 @@ int main()
         raw(local, schema1); const auto migrated = load_product_settings(local);
         require(migrated.status == SettingsStatus::loaded && migrated.preferences.filename_policy == FilenamePolicy::timestamp &&
             !migrated.preferences.output_directory.explicit_path && text(local) == schema1);
-        require(write_product_settings(local, migrated.preferences).persisted && text(local).starts_with("schema_version=7\n"));
+        require(write_product_settings(local, migrated.preferences).persisted && text(local).starts_with("schema_version=8\n"));
         const auto unicode = tmp.directory(L"\u753b\u50cf=\u30b9\u30af\u30ea\u30fc\u30f3\u30b7\u30e7\u30c3\u30c8");
         ProductPreferences explicit_prefs;
         explicit_prefs.output_directory.explicit_path = unicode;
@@ -205,8 +205,8 @@ int main()
             require(path_from_utf8(path_utf8(unicode)) == unicode);
         }
         const auto golden = serialize_product_settings({});
-        require(golden == "schema_version=7\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n"
-            "filename_policy=timestamp\noutput_directory_mode=default\noutput_directory_path=\nui_language=system\navif_profile=lossless\njxl_profile=lossless\n");
+        require(golden == "schema_version=8\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n"
+            "filename_policy=timestamp\noutput_directory_mode=default\noutput_directory_path=\nui_language=system\navif_profile=lossless\njxl_profile=lossless\nwindow_capture_area=entire-window\n");
         for (const auto& [key, value] : std::array<std::pair<std::string_view, std::string_view>, 5>{{
             {"filename_policy", "unknown"}, {"output_directory_mode", "unknown"},
             {"output_directory_path", "D:\\foo"}, {"output_directory_mode", "explicit"},
@@ -219,7 +219,7 @@ int main()
         require(parse_product_settings(golden + "filename_policy=guid\n").status == SettingsStatus::invalid_settings);
         require(parse_product_settings(golden.substr(0, golden.find("output_directory_path"))).status == SettingsStatus::invalid_settings);
         require(parse_product_settings(golden + '\0').status == SettingsStatus::invalid_settings);
-        require(!parse_product_settings(std::string{"\xef\xbb\xbf"} + "schema_version=8\nfuture=yes\n").persistence_enabled);
+        require(!parse_product_settings(std::string{"\xef\xbb\xbf"} + "schema_version=9\nfuture=yes\n").persistence_enabled);
         require(parse_product_settings(std::string{"\xef\xbb\xbf"} + golden).status == SettingsStatus::invalid_settings);
         require(!parse_product_settings(std::string(maximum_settings_bytes + 1, 'x')).persistence_enabled);
 

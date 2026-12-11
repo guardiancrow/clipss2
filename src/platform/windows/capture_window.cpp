@@ -9,6 +9,7 @@
 #include "platform/windows/capture_worker_client.h"
 #include "platform/windows/capture_worker_product.h"
 #include "platform/windows/window_target_validation.h"
+#include "platform/windows/window_client_area.h"
 #include "platform/windows/window_selector_ui.h"
 #include "platform/windows/region_selector_ui.h"
 #include "platform/windows/monitor_capture_source.h"
@@ -307,9 +308,11 @@ capture::CaptureOutputExecution capture_window_target_impl(
     const capture::CaptureDestination destination,
     const image::ImageFileFormat file_format,
     const bool diagnostic_output, codec::jpeg::JpegProductSelection jpeg_selection,
-    const std::optional<FileOutputOptions>& file_output, capture::FileCompression compression)
+    const std::optional<FileOutputOptions>& file_output, capture::FileCompression compression,
+    WindowCaptureArea capture_area)
 {
     (void)image::image_file_format_name(file_format);
+    (void)window_capture_area_token(capture_area);
     capture_stage({"wgc.support", "GraphicsCaptureSession IsSupported"}, [] {
         if (!winrt::Windows::Graphics::Capture::GraphicsCaptureSession::IsSupported())
             throw DiagnosticError("reason=wgc-not-supported; capture/output not permitted");
@@ -323,6 +326,8 @@ capture::CaptureOutputExecution capture_window_target_impl(
     require_live_window_capture_target(candidate, "before-wgc");
 
     const auto device = D3dDevice::create();
+    std::optional<WindowClientAreaGuard> client_area;
+    if (capture_area == WindowCaptureArea::client_area_only) client_area.emplace(candidate);
     const WindowCaptureTarget target{candidate.hwnd_value, candidate.title};
     const CaptureOptions options{
         include_cursor, CaptureBorderPolicy::system_required, diagnostic_output};
@@ -334,14 +339,18 @@ capture::CaptureOutputExecution capture_window_target_impl(
                   << (destination == capture::CaptureDestination::clipboard ? " (file only)" : "") << '\n';
     const auto capture_started = std::chrono::steady_clock::now();
     const auto frame = capture_one_frame(
-        device, target, CapturePixelFormat::bgra8_unorm, options);
+        device, target, CapturePixelFormat::bgra8_unorm, options, capture_frame_timeout,
+        client_area ? &*client_area : nullptr);
     require_window_capture_geometry(frame.content_width, frame.content_height,
-        frame.texture_width, frame.texture_height, frame.cpu_image.width, frame.cpu_image.height, frame.cpu_image.pixels.size());
+        frame.texture_width, frame.texture_height, frame.cpu_image.width, frame.cpu_image.height,
+        frame.cpu_image.pixels.size(), frame.client_crop);
     if (diagnostic_output)
         std::cout << "WGC capture: succeeded\nCaptured size: "
                   << frame.content_width << 'x' << frame.content_height
                   << "\nTexture size: " << frame.texture_width << 'x'
                   << frame.texture_height << "\nCPU readback: succeeded\n";
+    if (diagnostic_output && frame.client_crop)
+        std::cout << "Client area: " << frame.cpu_image.width << 'x' << frame.cpu_image.height << '\n';
     require_live_window_capture_target(candidate, "after-frame");
     capture_stage({"color.postcheck", "Require current SDR capture color"}, [&] {
         const auto color_after = read_color_for_capture(candidate, diagnostic_output, ColorCheck::postcheck);
@@ -352,6 +361,7 @@ capture::CaptureOutputExecution capture_window_target_impl(
     if (diagnostic_output && compression.mode == capture::FileCompressionMode::lossy)
         std::cout << "Capture setup/frame/readback/check ms: " << std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - capture_started).count() << '\n';
+    if (client_area) client_area->verify_before_output();
     return deliver_capture(frame.cpu_image, destination, file_format, diagnostic_output, jpeg_selection, file_output, compression);
 }
 
@@ -387,6 +397,7 @@ ProductCaptureExecution run_window_capture_product_flow(
         accepted.jpeg_selection = selected->jpeg_selection;
         accepted.avif_profile = selected->avif_profile;
         accepted.jxl_profile = selected->jxl_profile;
+        accepted.window_capture_area = selected->capture_area;
         // Private legacy audit layout keeps established regression fixtures
         // isolated. It is never set by the application or exposed as public CLI.
         wchar_t legacy[2]{};
@@ -524,10 +535,12 @@ capture::CaptureOutputExecution capture_window_target(
     const capture::CaptureDestination destination,
     const image::ImageFileFormat file_format,
     const bool diagnostic_output, codec::jpeg::JpegProductSelection jpeg_selection,
-    std::optional<FileOutputOptions> file_output, capture::FileCompression file_compression)
+    std::optional<FileOutputOptions> file_output, capture::FileCompression file_compression,
+    WindowCaptureArea capture_area)
 {
     return capture_window_target_impl(
-        candidate, include_cursor, destination, file_format, diagnostic_output, jpeg_selection, file_output, file_compression);
+        candidate, include_cursor, destination, file_format, diagnostic_output, jpeg_selection, file_output,
+        file_compression, capture_area);
 }
 
 int run_capture_window()

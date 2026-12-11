@@ -89,8 +89,8 @@ int main()
     {
         const ProductPreferences defaults;
         require(default_product_settings_path().is_absolute()); // Resolution only; never write user settings.
-        const std::string golden = "schema_version=7\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n"
-            "filename_policy=timestamp\noutput_directory_mode=default\noutput_directory_path=\nui_language=system\navif_profile=lossless\njxl_profile=lossless\n";
+        const std::string golden = "schema_version=8\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n"
+            "filename_policy=timestamp\noutput_directory_mode=default\noutput_directory_path=\nui_language=system\navif_profile=lossless\njxl_profile=lossless\nwindow_capture_area=entire-window\n";
         const std::string schema2 = "schema_version=2\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n"
             "filename_policy=timestamp\noutput_directory_mode=default\noutput_directory_path=\n";
         const std::string schema3 = "schema_version=3\nfile_format=jpeg\njpeg_profile=balanced\njpeg_backend=jpegli\n"
@@ -102,6 +102,15 @@ int main()
         const std::string schema5_avif = "schema_version=5\nfile_format=avif\njpeg_profile=balanced\njpeg_backend=jpegli\n"
             "filename_policy=guid\noutput_directory_mode=default\noutput_directory_path=\nui_language=japanese\n";
         require(serialize_product_settings(defaults) == golden);
+        auto schema7 = golden.substr(0, golden.find("window_capture_area="));
+        schema7.replace(0, 16, "schema_version=7");
+        const auto migrated7 = parse_product_settings(schema7);
+        require(migrated7.status == SettingsStatus::loaded && migrated7.preferences == defaults);
+        auto client_area = defaults;
+        client_area.window_capture_area = WindowCaptureArea::client_area_only;
+        require(parse_product_settings(serialize_product_settings(client_area)).preferences == client_area);
+        require(parse_product_settings(golden + "window_capture_area=client-area-only\n").status ==
+            SettingsStatus::invalid_settings);
         std::vector<ProductPreferences> valid{{}, {ImageFileFormat::jpeg, JpegCurrentDefault{}},
             {ImageFileFormat::webp, JpegCurrentDefault{}}, {ImageFileFormat::avif, JpegCurrentDefault{}},
             {ImageFileFormat::jxl, JpegCurrentDefault{}}};
@@ -146,11 +155,11 @@ int main()
             valid.push_back(value);
             require(parse_product_settings(serialize_product_settings(value)).preferences == value);
         }
-        const std::array<std::pair<std::string_view, std::string_view>, 10> invalid_values{{
+        const std::array<std::pair<std::string_view, std::string_view>, 11> invalid_values{{
             {"schema_version", "x"}, {"schema_version", "0"}, {"schema_version", "-1"},
             {"file_format", "gif"}, {"jpeg_profile", "unknown"}, {"jpeg_backend", "unknown"},
             {"jpeg_backend", "turbo"}, {"ui_language", "localized"},
-            {"avif_profile", "balanced"}, {"jxl_profile", "Lossy-High"}}};
+            {"avif_profile", "balanced"}, {"jxl_profile", "Lossy-High"}, {"window_capture_area", "unknown"}}};
         for (const auto& [key, value] : invalid_values)
         {
             auto bytes = golden;
@@ -166,19 +175,19 @@ int main()
             require(parse_product_settings(bytes).status == SettingsStatus::invalid_settings);
         for (const char* key : {"file_format=png\n", "jpeg_profile=default\n",
                  "jpeg_backend=automatic\n", "ui_language=system\n",
-                 "avif_profile=lossless\n", "jxl_profile=lossless\n"})
+                 "avif_profile=lossless\n", "jxl_profile=lossless\n", "window_capture_area=entire-window\n"})
         {
             auto bytes = golden; bytes.erase(bytes.find(key), std::string_view{key}.size());
             require(parse_product_settings(bytes).status == SettingsStatus::invalid_settings);
         }
         auto legacy_webp = golden;
         legacy_webp.erase(legacy_webp.find("avif_profile="));
-        legacy_webp.replace(legacy_webp.find("schema_version=7"), 16, "schema_version=3");
+        legacy_webp.replace(legacy_webp.find("schema_version=8"), 16, "schema_version=3");
         legacy_webp.replace(legacy_webp.find("file_format=png"), 15, "file_format=webp");
         require(parse_product_settings(legacy_webp).status == SettingsStatus::invalid_settings);
-        const auto future = parse_product_settings("schema_version=8\nnew_feature=yes\n");
+        const auto future = parse_product_settings("schema_version=9\nnew_feature=yes\n");
         require(future.status == SettingsStatus::unsupported_schema && !future.persistence_enabled && future.preferences == defaults);
-        require(!parse_product_settings("schema_version=9\nfuture=yes\n").persistence_enabled);
+        require(!parse_product_settings("schema_version=10\nfuture=yes\n").persistence_enabled);
         const auto migrated2 = parse_product_settings(schema2);
         require(migrated2.status == SettingsStatus::loaded &&
             migrated2.preferences.ui_language == UiLanguagePreference::system &&
@@ -188,7 +197,7 @@ int main()
             migrated3.preferences.file_format == ImageFileFormat::jpeg &&
             migrated3.preferences.filename_policy == FilenamePolicy::sequence &&
             migrated3.preferences.ui_language == UiLanguagePreference::japanese &&
-            serialize_product_settings(migrated3.preferences).starts_with("schema_version=7\n"));
+            serialize_product_settings(migrated3.preferences).starts_with("schema_version=8\n"));
         const auto migrated3_png = parse_product_settings(schema3_png);
         require(migrated3_png.status == SettingsStatus::loaded &&
             migrated3_png.preferences.file_format == ImageFileFormat::png &&
@@ -197,7 +206,7 @@ int main()
         const auto migrated4 = parse_product_settings(schema4_webp);
         require(migrated4.status == SettingsStatus::loaded &&
             migrated4.preferences.file_format == ImageFileFormat::webp &&
-            serialize_product_settings(migrated4.preferences).starts_with("schema_version=7\n"));
+            serialize_product_settings(migrated4.preferences).starts_with("schema_version=8\n"));
         const auto migrated1 = parse_product_settings(
             "schema_version=1\nfile_format=png\njpeg_profile=default\njpeg_backend=automatic\n");
         const auto migrated5 = parse_product_settings(schema5_avif);
@@ -208,7 +217,7 @@ int main()
         auto old_jxl = schema5_avif;
         old_jxl.replace(old_jxl.find("file_format=avif"), 16, "file_format=jxl");
         require(parse_product_settings(old_jxl).status == SettingsStatus::invalid_settings);
-        require(serialize_product_settings(valid[4]).starts_with("schema_version=7\nfile_format=jxl\n"));
+        require(serialize_product_settings(valid[4]).starts_with("schema_version=8\nfile_format=jxl\n"));
         require(migrated1.status == SettingsStatus::loaded &&
             migrated1.preferences.filename_policy == FilenamePolicy::timestamp &&
             !migrated1.preferences.output_directory.explicit_path &&
@@ -269,9 +278,9 @@ int main()
             require(loaded.preferences.avif_profile == clipss2::capture::FileCompression{} &&
                 loaded.preferences.jxl_profile == clipss2::capture::FileCompression{});
             require(write_product_settings(path, loaded.preferences).persisted &&
-                text(path).starts_with("schema_version=7\n"));
+                text(path).starts_with("schema_version=8\n"));
         }
-        raw_write(path, "schema_version=8\nnew_feature=yes\n");
+        raw_write(path, "schema_version=9\nnew_feature=yes\n");
         const auto protected_text = text(path);
         require(!write_product_settings(path, defaults).persisted && text(path) == protected_text);
         ProductSettings protected_store{path};
@@ -305,7 +314,7 @@ int main()
                 migrated.preferences().filename_policy == FilenamePolicy::guid &&
                 migrated.preferences().ui_language == UiLanguagePreference::japanese);
             migrated.commit(migrated.preferences());
-            require(text(path).starts_with("schema_version=7\n"));
+            require(text(path).starts_with("schema_version=8\n"));
         }
         auto profiles = defaults;
         profiles.avif_profile = clipss2::capture::parse_file_compression("lossy-balanced");
@@ -322,9 +331,11 @@ int main()
         require(preserving.preferences() == pending_profiles && text(path) == saved_profiles);
         WindowSelectionResult codec_snapshot;
         codec_snapshot.avif_profile = profiles.avif_profile; codec_snapshot.jxl_profile = profiles.jxl_profile;
+        codec_snapshot.capture_area = WindowCaptureArea::client_area_only;
         preserving.commit(codec_snapshot);
         require(load_product_settings(path).preferences.avif_profile == profiles.avif_profile &&
-            load_product_settings(path).preferences.jxl_profile == profiles.jxl_profile);
+            load_product_settings(path).preferences.jxl_profile == profiles.jxl_profile &&
+            load_product_settings(path).preferences.window_capture_area == WindowCaptureArea::client_area_only);
         const auto blocked = temporary.path / L"blocked"; raw_write(blocked, "not a directory");
         ProductSettings failed{blocked / L"settings.conf"}; failed.commit(frozen);
         require(failed.preferences() == repair.preferences() && text(blocked) == "not a directory");

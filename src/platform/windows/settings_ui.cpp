@@ -38,6 +38,7 @@ constexpr int language_id = 104;
 constexpr int warning_id = 105;
 constexpr int settings_path_id = 106;
 constexpr int settings_folder_id = 107;
+constexpr int capture_area_id = 108;
 constexpr wchar_t settings_content_class[] = L"clipss2.Settings.Content";
 constexpr UINT_PTR audit_timer_id = 1;
 constexpr UINT_PTR audit_error_timer_id = 2;
@@ -242,6 +243,12 @@ private:
             else if (HIWORD(word) == CBN_SELCHANGE && LOWORD(word) == language_id)
                 pending_.ui_language = static_cast<UiLanguagePreference>(
                     SendMessageW(language_combo_, CB_GETCURSEL, 0, 0));
+            else if (HIWORD(word) == CBN_SELCHANGE && LOWORD(word) == capture_area_id)
+            {
+                const auto selected = SendMessageW(capture_area_, CB_GETCURSEL, 0, 0);
+                if (selected == 0) pending_.window_capture_area = WindowCaptureArea::entire_window;
+                if (selected == 1) pending_.window_capture_area = WindowCaptureArea::client_area_only;
+            }
             else if (LOWORD(word) == change_id && HIWORD(word) == BN_CLICKED) change_folder();
             else if (LOWORD(word) == reset_id && HIWORD(word) == BN_CLICKED)
             {
@@ -321,6 +328,13 @@ private:
                 reinterpret_cast<LPARAM>(ui_string(language_, id).data()));
         (void)SendMessageW(language_combo_, CB_SETCURSEL,
             static_cast<WPARAM>(pending_.ui_language), 0);
+        capture_area_label_ = create_control(L"STATIC", ui_string(language_, UiStringId::capture_area), SS_LEFT, -1);
+        capture_area_ = create_control(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, capture_area_id);
+        for (const auto id : {UiStringId::area_entire_window, UiStringId::area_client_only})
+            (void)SendMessageW(capture_area_, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(ui_string(language_, id).data()));
+        (void)SendMessageW(capture_area_, CB_SETCURSEL,
+            pending_.window_capture_area == WindowCaptureArea::client_area_only ? 1 : 0, 0);
         section_ = create_control(L"STATIC", ui_string(language_, UiStringId::settings_file_section), SS_LEFT, -1);
         mode_ = create_control(L"STATIC", L"", SS_LEFT, -1);
         settings_path_label_ = create_control(L"STATIC", ui_string(language_, UiStringId::settings_file_location), SS_LEFT, -1);
@@ -358,13 +372,13 @@ private:
     auto body_controls() const
     {
         return std::array{save_label_, path_, change_, reset_, filename_label_, filename_,
-            language_label_, language_combo_, section_, mode_, settings_path_label_, settings_path_,
+            language_label_, language_combo_, capture_area_label_, capture_area_, section_, mode_, settings_path_label_, settings_path_,
             file_state_, warning_, settings_folder_, parent_hint_};
     }
 
     auto heading_controls() const
     {
-        return std::array{save_label_, filename_label_, language_label_, section_};
+        return std::array{save_label_, filename_label_, language_label_, capture_area_label_, section_};
     }
 
     bool is_heading(HWND control) const
@@ -625,6 +639,8 @@ private:
         boundary();
         label(language_label_); place(language_combo_, margin, y, width, scaled(180, dpi_)); y += field + gap;
         boundary();
+        label(capture_area_label_); place(capture_area_, margin, y, width, scaled(180, dpi_)); y += field + gap;
+        boundary();
         label(section_); label(mode_); label(settings_path_label_);
         place(settings_path_, margin, y, width, field); y += field + gap;
         label(file_state_);
@@ -752,6 +768,17 @@ private:
             (void)SendMessageW(language_combo_, CB_SETCURSEL,
                 static_cast<WPARAM>(pending_.ui_language), 0);
         }
+#if CLIPSS2_AUDIT_FEATURES
+        const std::wstring capture_area = environment(L"_CLIPSS2_AUDIT_SETTINGS_AREA");
+        if (!capture_area.empty())
+        {
+            if (capture_area != L"entire-window" && capture_area != L"client-area-only")
+                throw std::invalid_argument("Invalid Settings audit capture area.");
+            SendMessageW(capture_area_, CB_SETCURSEL, capture_area == L"client-area-only" ? 1 : 0, 0);
+            SendMessageW(window_, WM_COMMAND, MAKEWPARAM(capture_area_id, CBN_SELCHANGE),
+                reinterpret_cast<LPARAM>(capture_area_));
+        }
+#endif
     }
 
     void run_audit_action()
@@ -902,7 +929,8 @@ private:
     bool combo_is_open() const
     {
         return SendMessageW(filename_, CB_GETDROPPEDSTATE, 0, 0) != 0 ||
-            SendMessageW(language_combo_, CB_GETDROPPEDSTATE, 0, 0) != 0;
+            SendMessageW(language_combo_, CB_GETDROPPEDSTATE, 0, 0) != 0 ||
+            SendMessageW(capture_area_, CB_GETDROPPEDSTATE, 0, 0) != 0;
     }
 
     WindowApplicationIcons icons_;
@@ -918,6 +946,8 @@ private:
     HWND filename_{};
     HWND language_label_{};
     HWND language_combo_{};
+    HWND capture_area_label_{};
+    HWND capture_area_{};
     HWND warning_{};
     HWND section_{}, mode_{}, settings_path_label_{}, settings_path_{}, file_state_{}, settings_folder_{}, parent_hint_{};
     HWND ok_{};
@@ -929,7 +959,7 @@ private:
     UiLanguage language_;
     UINT dpi_{96};
     Font font_, heading_font_;
-    std::array<int, 3> separator_y_{};
+    std::array<int, 4> separator_y_{};
     SettingsLayoutQueue layout_queue_;
     bool positioned_{};
     bool finished_{};
@@ -966,8 +996,8 @@ private:
                 bold.lfHeight == regular.lfHeight && bold.lfWidth == regular.lfWidth &&
                 std::wstring_view{bold.lfFaceName} == regular.lfFaceName, "Settings heading font is not same-size system bold.");
         }
-        const std::array previous{reset_, filename_, language_combo_};
-        const std::array next{filename_label_, language_label_, section_};
+        const std::array previous{reset_, filename_, language_combo_, capture_area_};
+        const std::array next{filename_label_, language_label_, capture_area_label_, section_};
         for (std::size_t index = 0; index != separator_y_.size(); ++index)
         {
             const auto before = rectangle(previous[index]), after = rectangle(next[index]);
@@ -981,7 +1011,7 @@ private:
         const auto change = rectangle(change_), reset = rectangle(reset_);
         check((change.top == reset.top && change.right < reset.left) ||
             (change.bottom < reset.top && change.left == reset.left), "Settings output buttons overlap.");
-        const std::array tab{path_, change_, reset_, filename_, language_combo_, settings_path_, settings_folder_, ok_, cancel_};
+        const std::array tab{path_, change_, reset_, filename_, language_combo_, capture_area_, settings_path_, settings_folder_, ok_, cancel_};
         for (std::size_t index = 0; index != tab.size(); ++index)
         {
             check((GetWindowLongPtrW(tab[index], GWL_STYLE) & WS_TABSTOP) != 0, "Settings Tab stop removed.");
@@ -989,7 +1019,7 @@ private:
             std::size_t following = (index + 1) % tab.size();
             while (!IsWindowEnabled(tab[following])) following = (following + 1) % tab.size();
             check(GetNextDlgTabItem(window_, tab[index], FALSE) == tab[following] &&
-                GetNextDlgTabItem(window_, tab[following], TRUE) == tab[index], "Settings nine-stop Tab sequence changed.");
+                GetNextDlgTabItem(window_, tab[following], TRUE) == tab[index], "Settings Tab sequence changed.");
         }
     }
 
@@ -1023,6 +1053,7 @@ private:
         inspect(settings_path_, ROLE_SYSTEM_TEXT, ui_string(language_, UiStringId::settings_file_location), true);
         inspect(filename_, ROLE_SYSTEM_COMBOBOX, ui_string(language_, UiStringId::settings_file_naming));
         inspect(language_combo_, ROLE_SYSTEM_COMBOBOX, ui_string(language_, UiStringId::settings_language));
+        inspect(capture_area_, ROLE_SYSTEM_COMBOBOX, ui_string(language_, UiStringId::capture_area));
         for (const auto [control, id] : std::array{
             std::pair{change_, UiStringId::settings_change}, std::pair{reset_, UiStringId::settings_reset},
             std::pair{settings_folder_, UiStringId::settings_open_folder}, std::pair{ok_, UiStringId::settings_ok},
@@ -1031,7 +1062,9 @@ private:
         if (GetWindowLongPtrW(warning_, GWL_STYLE) & WS_VISIBLE)
             inspect(warning_, ROLE_SYSTEM_STATICTEXT, ui_string(language_, save_failed_ ? UiStringId::settings_write_guidance : location_.guidance));
         check(GetWindow(path_, GW_HWNDPREV) == save_label_ && GetWindow(filename_, GW_HWNDPREV) == filename_label_ &&
-            GetWindow(language_combo_, GW_HWNDPREV) == language_label_ && GetWindow(settings_path_, GW_HWNDPREV) == settings_path_label_,
+            GetWindow(language_combo_, GW_HWNDPREV) == language_label_ &&
+            GetWindow(capture_area_, GW_HWNDPREV) == capture_area_label_ &&
+            GetWindow(settings_path_, GW_HWNDPREV) == settings_path_label_,
             "Settings native label adjacency changed.");
     }
 
@@ -1221,7 +1254,7 @@ private:
             RECT footer{}; GetWindowRect(ok_, &footer);
             const int maximum = std::max(0, content_height_ - viewport_height_);
             for (const int position : {0, maximum / 2, maximum,
-                separator_y_[0], separator_y_[1], separator_y_[2]})
+                separator_y_[0], separator_y_[1], separator_y_[2], separator_y_[3]})
             {
                 scroll_to(position); audit_grouping();
                 RECT after{}; GetWindowRect(ok_, &after);
@@ -1231,7 +1264,7 @@ private:
         }
         audit_dpi_transitions();
         audit_accessibility();
-        std::cout << "Settings grouping audit: headings=4 separators=3 HWND=16 Tab=9 DPI=5 MSAA=pass\n";
+        std::cout << "Settings grouping audit: headings=5 separators=4 HWND=18 Tab=10 DPI=5 MSAA=pass\n";
         for (const HWND edit : {path_, settings_path_})
         {
             if (!IsWindowEnabled(edit)) continue;

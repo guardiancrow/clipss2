@@ -16,7 +16,8 @@ namespace clipss2::platform::windows
     image::ImageFileFormat file_format,
     bool diagnostic_output = true,
     codec::jpeg::JpegProductSelection jpeg_selection = codec::jpeg::JpegCurrentDefault{},
-    std::optional<FileOutputOptions> file_output = {}, capture::FileCompression file_compression = {});
+    std::optional<FileOutputOptions> file_output = {}, capture::FileCompression file_compression = {},
+    WindowCaptureArea capture_area = WindowCaptureArea::entire_window);
 int run_capture_window();
 int run_capture_window_clipboard();
 int run_capture_region();

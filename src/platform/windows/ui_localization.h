@@ -98,6 +98,13 @@ enum class UiStringId
     settings_unsaved,
     settings_write_guidance,
     settings_folder_error_title,
+    capture_area,
+    area_entire_window,
+    area_client_only,
+    client_area_dpi,
+    client_area_window,
+    client_area_outside,
+    client_area_unavailable,
     count
 };
 

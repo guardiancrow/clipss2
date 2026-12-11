@@ -18,6 +18,7 @@ struct ProductPreferences
     UiLanguagePreference ui_language{UiLanguagePreference::system};
     capture::FileCompression avif_profile;
     capture::FileCompression jxl_profile;
+    WindowCaptureArea window_capture_area{WindowCaptureArea::entire_window};
     bool operator==(const ProductPreferences&) const = default;
 };
 [[nodiscard]] inline capture::FileCompression selected_file_compression(const ProductPreferences& value)

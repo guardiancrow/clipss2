@@ -86,7 +86,7 @@ SettingsLoadResult parse_product_settings(std::string_view bytes,
             unsigned int version{};
             const auto [last, error] = std::from_chars(token.data(), token.data() + token.size(), version);
             if (error == std::errc::result_out_of_range ||
-                (error == std::errc{} && last == token.data() + token.size() && version > 7))
+                (error == std::errc{} && last == token.data() + token.size() && version > 8))
                 return rejected(SettingsStatus::unsupported_schema, "UnsupportedSchema: newer version", false);
         }
         if (end == std::string_view::npos) break;
@@ -97,9 +97,9 @@ SettingsLoadResult parse_product_settings(std::string_view bytes,
         if (bytes.find('\0') != std::string_view::npos) throw std::invalid_argument("embedded NUL");
         constexpr std::array keys{"schema_version", "file_format", "jpeg_profile", "jpeg_backend",
             "filename_policy", "output_directory_mode", "output_directory_path", "ui_language",
-            "avif_profile", "jxl_profile"};
-        std::array<std::string_view, 10> values{};
-        std::array<bool, 10> seen{};
+            "avif_profile", "jxl_profile", "window_capture_area"};
+        std::array<std::string_view, keys.size()> values{};
+        std::array<bool, keys.size()> seen{};
         for (std::size_t offset = 0; offset < bytes.size();)
         {
             const auto end = bytes.find('\n', offset);
@@ -116,10 +116,11 @@ SettingsLoadResult parse_product_settings(std::string_view bytes,
             if (end == std::string_view::npos) break;
             offset = end + 1;
         }
-        if (values[0] != "1" && values[0] != "2" && values[0] != "3" &&
-            values[0] != "4" && values[0] != "5" && values[0] != "6" && values[0] != "7")
+        if (values[0].size() != 1 || values[0][0] < '1' || values[0][0] > '8')
             throw std::invalid_argument("invalid schema token");
-        const std::size_t required = values[0] == "1" ? 4 : values[0] == "2" ? 7 : values[0] == "7" ? 10 : 8;
+        const auto schema = values[0][0] - '0';
+        constexpr std::array<std::size_t, 8> key_counts{4, 7, 8, 8, 8, 8, 10, 11};
+        const auto required = key_counts[schema - 1];
         for (std::size_t i = 0; i < seen.size(); ++i)
             if (seen[i] != (i < required)) throw std::invalid_argument("missing or unexpected schema key");
         ProductPreferences candidate;
@@ -145,16 +146,17 @@ SettingsLoadResult parse_product_settings(std::string_view bytes,
             else throw std::invalid_argument("unknown UI language token");
         }
         if (values[1] == "jpeg") candidate.file_format = image::ImageFileFormat::jpeg;
-        else if (values[1] == "webp" && (values[0] == "4" || values[0] == "5" || values[0] == "6" || values[0] == "7"))
+        else if (values[1] == "webp" && schema >= 4)
             candidate.file_format = image::ImageFileFormat::webp;
-        else if (values[1] == "avif" && (values[0] == "5" || values[0] == "6" || values[0] == "7")) candidate.file_format = image::ImageFileFormat::avif;
-        else if (values[1] == "jxl" && (values[0] == "6" || values[0] == "7")) candidate.file_format = image::ImageFileFormat::jxl;
+        else if (values[1] == "avif" && schema >= 5) candidate.file_format = image::ImageFileFormat::avif;
+        else if (values[1] == "jxl" && schema >= 6) candidate.file_format = image::ImageFileFormat::jxl;
         else if (values[1] != "png") throw std::invalid_argument("unknown file format token");
-        if (required == 10)
+        if (schema >= 7)
         {
             candidate.avif_profile = capture::parse_file_compression(values[8]);
             candidate.jxl_profile = capture::parse_file_compression(values[9]);
         }
+        if (schema == 8) candidate.window_capture_area = parse_window_capture_area(values[10]);
         JpegBackendId backend;
         if (values[3] == "automatic") backend = JpegBackendId::automatic;
         else if (values[3] == "turbo") backend = JpegBackendId::turbo;
@@ -203,6 +205,7 @@ void validate_product_preferences(const ProductPreferences& preferences)
     (void)codec::jpeg::resolve_jpeg_product_selection(preferences.jpeg_selection);
     (void)capture::file_compression_token(preferences.avif_profile);
     (void)capture::file_compression_token(preferences.jxl_profile);
+    (void)window_capture_area_token(preferences.window_capture_area);
     (void)filename_policy_token(preferences.filename_policy);
     if (preferences.output_directory.explicit_path)
     {
@@ -224,7 +227,7 @@ std::string serialize_product_settings(const ProductPreferences& preferences)
     const auto* profile = std::get_if<JpegProfileSelection>(&preferences.jpeg_selection);
     const char* language = preferences.ui_language == UiLanguagePreference::system ? "system" :
         preferences.ui_language == UiLanguagePreference::english ? "english" : "japanese";
-    auto bytes = std::string{"schema_version=7\nfile_format="} +
+    auto bytes = std::string{"schema_version=8\nfile_format="} +
         image::image_file_format_token(preferences.file_format) +
         "\njpeg_profile=" + (profile ? jpeg_profile_token(profile->profile) : "default") +
         "\njpeg_backend=" + (profile ? backend_token(profile->backend) : "automatic") +
@@ -233,7 +236,8 @@ std::string serialize_product_settings(const ProductPreferences& preferences)
         "\noutput_directory_path=" + (preferences.output_directory.explicit_path ? path_utf8(*preferences.output_directory.explicit_path) : "") +
         "\nui_language=" + language +
         "\navif_profile=" + capture::file_compression_token(preferences.avif_profile) +
-        "\njxl_profile=" + capture::file_compression_token(preferences.jxl_profile) + "\n";
+        "\njxl_profile=" + capture::file_compression_token(preferences.jxl_profile) +
+        "\nwindow_capture_area=" + window_capture_area_token(preferences.window_capture_area) + "\n";
     if (bytes.size() > maximum_settings_bytes) throw std::invalid_argument("Serialized settings exceeds file size bound.");
     return bytes;
 }
@@ -377,6 +381,7 @@ void ProductSettings::commit(const WindowSelectionResult& snapshot)
     auto accepted = preferences();
     accepted.file_format = snapshot.file_format; accepted.jpeg_selection = snapshot.jpeg_selection;
     accepted.avif_profile = snapshot.avif_profile; accepted.jxl_profile = snapshot.jxl_profile;
+    accepted.window_capture_area = snapshot.capture_area;
     commit(std::move(accepted));
 }
 void ProductSettings::commit(ProductPreferences accepted)

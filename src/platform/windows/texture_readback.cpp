@@ -218,9 +218,7 @@ TextureReadbackResult readback_texture(
                 continue;
             }
             case ReadbackWaitAction::timed_out:
-                throw DiagnosticError(
-                    "GPU staging Map timed out after 2000 ms "
-                    "while waiting for CopyResource completion.");
+                throw DiagnosticError(readback_timeout_diagnostic(crop.has_value()));
             case ReadbackWaitAction::failed:
                 throw_map_failure(native_device.get(), map_result);
             }

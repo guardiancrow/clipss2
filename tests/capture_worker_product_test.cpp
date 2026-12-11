@@ -63,13 +63,16 @@ int main()
     auto settings_snapshot = selected;
     settings_snapshot.jpeg_selection = clipss2::codec::jpeg::JpegProfileSelection{
         clipss2::codec::jpeg::JpegProfile::balanced, clipss2::codec::jpeg::JpegBackendId::automatic};
+    settings_snapshot.capture_area = WindowCaptureArea::client_area_only;
     const auto frozen = capture_worker_request_from_selection(settings_snapshot, false);
     settings_snapshot.jpeg_selection = clipss2::codec::jpeg::JpegProfileSelection{
         clipss2::codec::jpeg::JpegProfile::fast, clipss2::codec::jpeg::JpegBackendId::turbo};
     settings_snapshot.include_cursor = false;
     settings_snapshot.file_format = clipss2::image::ImageFileFormat::png;
+    settings_snapshot.capture_area = WindowCaptureArea::entire_window;
     if (!frozen.include_cursor || frozen.file_format != clipss2::image::ImageFileFormat::jpeg ||
-        frozen.jpeg_selection == settings_snapshot.jpeg_selection) return 1;
+        frozen.jpeg_selection == settings_snapshot.jpeg_selection ||
+        frozen.capture_area != WindowCaptureArea::client_area_only) return 1;
     if (!std::holds_alternative<clipss2::codec::jpeg::JpegCurrentDefault>(
         capture_worker_request_from_selection(selection(false, clipss2::capture::CaptureDestination::file), false).jpeg_selection)) return 1;
     const auto succeeded = execute_product_capture(selected, false, successful);
@@ -79,10 +82,12 @@ int main()
         return 1;
 
     bool fixed_clipboard_seen{};
+    settings_snapshot.capture_area = WindowCaptureArea::client_area_only;
     const auto fixed = execute_product_capture(
-        selected, true, [&](const CaptureWorkerRequest& request) {
+        settings_snapshot, true, [&](const CaptureWorkerRequest& request) {
             fixed_clipboard_seen =
-                request.destination == clipss2::capture::CaptureDestination::clipboard;
+                request.destination == clipss2::capture::CaptureDestination::clipboard &&
+                request.capture_area == WindowCaptureArea::client_area_only;
             return result(CaptureWorkerClientStatus::success);
         });
     if (!fixed_clipboard_seen || fixed.process_exit_code != 0) return 1;

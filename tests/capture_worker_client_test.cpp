@@ -45,7 +45,7 @@ int main(const int argc, char**)
     wchar_t** raw_arguments = CommandLineToArgvW(command.c_str(), &argument_count);
     if (!raw_arguments) { std::cerr << "CommandLineToArgvW failed\n"; return 1; }
     const LocalArguments arguments{raw_arguments};
-    if (argument_count != 13 || raw_arguments[0] != executable.wstring() ||
+    if (argument_count != 15 || raw_arguments[0] != executable.wstring() ||
         std::wstring_view{raw_arguments[1]} != L"--capture-worker")
     {
         std::cerr << "argv prefix mismatch; argc=" << argument_count << '\n';

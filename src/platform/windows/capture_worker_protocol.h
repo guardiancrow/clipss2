@@ -7,6 +7,7 @@
 #include "platform/windows/storage_preferences.h"
 #include "platform/windows/capture_source.h"
 #include "capture/file_compression.h"
+#include "platform/windows/window_capture_area.h"
 
 #include <cstdint>
 #include <span>
@@ -45,6 +46,7 @@ struct CaptureWorkerRequest
     std::optional<MonitorSource> monitor_source;
     // Immutable selected compression resolved by the parent from codec preferences.
     capture::FileCompression file_compression;
+    WindowCaptureArea capture_area{WindowCaptureArea::entire_window};
     [[nodiscard]] CaptureSource capture_source() const
     { if (monitor_source) return *monitor_source; return WindowSource{hwnd_value, expected_process_id, expected_class}; }
 };

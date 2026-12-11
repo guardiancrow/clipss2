@@ -1,4 +1,5 @@
 #include "platform/windows/frame_geometry.h"
+#include "platform/windows/window_client_geometry.h"
 #include "platform/windows/display_color_note.h"
 #include "platform/windows/d3d_device_internal.h"
 #include "platform/windows/texture_readback.h"
@@ -34,26 +35,40 @@ template<class F> void reject_exact(F action, std::string_view expected)
     }
     require(matched, "geometry diagnostic bytes changed");
 }
-image::CpuImage gpu_case(const D3dDevice& device, int cw, int ch, UINT sw, UINT sh)
+image::CpuImage gpu_case(const D3dDevice& device, int cw, int ch, UINT sw, UINT sh,
+    std::optional<PixelRectangle> client = {})
 {
     // No screen content: deterministic owned texture; surplus has a distinct sentinel.
     std::vector<std::byte> source(std::size_t{sw} * sh * 4, std::byte{0xFE});
-    std::vector<std::byte> expected(static_cast<std::size_t>(cw) * ch * 4);
     for (int y = 0; y < ch; ++y) for (int x = 0; x < cw; ++x) {
-        const std::array pixel{std::byte(x % 251), std::byte(y % 251), std::byte((x + y) % 251), std::byte{255}};
+        const std::array pixel{std::byte(x % 251), std::byte(y % 251), std::byte((x + y) % 251),
+            client ? std::byte(144 + (x + y) % 100) : std::byte{255}};
         std::memcpy(source.data() + (std::size_t{sw} * y + x) * 4, pixel.data(), 4);
-        std::memcpy(expected.data() + (static_cast<std::size_t>(cw) * y + x) * 4, pixel.data(), 4);
     }
+    auto crop = window_frame_crop(cw, ch, sw, sh);
+    const auto rows = client.value_or(PixelRectangle{0, 0, cw, ch});
+    if (client)
+    {
+        const PixelRectangle screen{-20, -30, -20 + cw, -30 + ch};
+        const PixelRectangle desktop_client{screen.left + rows.left, screen.top + rows.top,
+            screen.left + rows.right, screen.top + rows.bottom};
+        crop = client_frame_crop(screen, screen, desktop_client, cw, ch, cw, ch, sw, sh);
+    }
+    const auto row_bytes = static_cast<std::size_t>(rows.width()) * 4;
+    std::vector<std::byte> expected(row_bytes * static_cast<std::size_t>(rows.height()));
+    for (int y = rows.top; y < rows.bottom; ++y)
+        std::memcpy(expected.data() + static_cast<std::size_t>(y - rows.top) * row_bytes,
+            source.data() + (std::size_t{sw} * y + rows.left) * 4, row_bytes);
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = sw; desc.Height = sh; desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.Usage = D3D11_USAGE_DEFAULT;
     const D3D11_SUBRESOURCE_DATA data{source.data(), sw * 4, 0};
     winrt::com_ptr<ID3D11Texture2D> texture;
     winrt::check_hresult(detail::D3dDeviceAccess::native_device(device)->CreateTexture2D(&desc, &data, texture.put()));
-    auto output = readback_texture(device, texture, window_frame_crop(cw, ch, sw, sh));
-    require(output.image.width == static_cast<UINT>(cw) && output.image.height == static_cast<UINT>(ch), "GPU output dimensions");
+    auto output = readback_texture(device, texture, crop);
+    require(output.image.width == rows.width() && output.image.height == rows.height(), "GPU output dimensions");
     require(output.image.pixels == expected, "GPU row placement/sentinel exclusion");
-    require(output.logical_row_bytes == static_cast<std::size_t>(cw) * 4 && output.mapped_row_pitch >= output.logical_row_bytes, "GPU pitch");
+    require(output.logical_row_bytes == row_bytes && output.mapped_row_pitch >= output.logical_row_bytes, "GPU pitch");
     return std::move(output.image);
 }
 }
@@ -116,6 +131,8 @@ int main()
         (void)gpu_case(device, 1034, 669, 1034, 676);
         (void)gpu_case(device, 1034, 669, 1034, 669);
         (void)gpu_case(device, 1, 1, 2, 2);
+        (void)gpu_case(device, 21, 13, 35, 20, PixelRectangle{4, 3, 15, 12});
+        (void)gpu_case(device, 21, 13, 35, 20, PixelRectangle{20, 12, 21, 13});
         const auto cropped = gpu_case(device, 21, 13, 35, 20);
         for (const auto format : {image::ImageFileFormat::png, image::ImageFileFormat::jpeg, image::ImageFileFormat::webp,
             image::ImageFileFormat::avif, image::ImageFileFormat::jxl})

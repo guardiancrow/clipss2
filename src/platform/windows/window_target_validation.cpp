@@ -69,11 +69,17 @@ void require_live_window_capture_target(const WindowCandidate& candidate, std::s
 }
 
 void require_window_capture_geometry(std::int32_t cw, std::int32_t ch, std::uint32_t tw,
-    std::uint32_t th, std::uint32_t pw, std::uint32_t ph, std::size_t bytes)
+    std::uint32_t th, std::uint32_t pw, std::uint32_t ph, std::size_t bytes,
+    std::optional<PixelRectangle> client_crop)
 {
     capture_stage({"capture.geometry", "Window frame content / texture / CPU size validation"}, [&] {
         (void)window_frame_crop(cw, ch, tw, th);
-        if (pw != static_cast<std::uint32_t>(cw) || ph != static_cast<std::uint32_t>(ch))
+        if (client_crop && (client_crop->width() <= 0 || client_crop->height() <= 0 ||
+            client_crop->left < 0 || client_crop->top < 0 || client_crop->right > cw || client_crop->bottom > ch))
+            throw DiagnosticError("reason=invalid-client-output-crop; capture/output not permitted");
+        const auto expected_width = client_crop ? client_crop->width() : cw;
+        const auto expected_height = client_crop ? client_crop->height() : ch;
+        if (pw != expected_width || ph != expected_height)
             throw DiagnosticError("reason=window-frame-size-mismatch; content=" + std::to_string(cw) + 'x' + std::to_string(ch) +
                 "; texture=" + std::to_string(tw) + 'x' + std::to_string(th) + "; cpu=" + std::to_string(pw) + 'x' +
                 std::to_string(ph) + "; capture/output not permitted");

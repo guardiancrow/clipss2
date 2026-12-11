@@ -118,6 +118,16 @@ CaptureWorkerRequest parse_capture_worker_request(
         compression = {capture::FileCompressionMode::lossy, codec::parse_lossy_profile(arguments.back().substr(12))};
         arguments = arguments.first(arguments.size() - 1);
     }
+    auto area = WindowCaptureArea::entire_window;
+    if (!arguments.empty() && arguments.front() == "window-v2")
+    {
+        if (arguments.size() < 2 || !arguments[1].starts_with("area="))
+            throw std::invalid_argument("Missing Window capture area.");
+        area = parse_window_capture_area(arguments[1].substr(5));
+        arguments = arguments.subspan(2);
+        if (!arguments.empty() && arguments.front() == "monitor")
+            throw std::invalid_argument("Window capture area cannot be specified for a monitor.");
+    }
     std::optional<MonitorSource> monitor;
     if (!arguments.empty() && arguments[0] == "monitor")
     {
@@ -141,6 +151,7 @@ CaptureWorkerRequest parse_capture_worker_request(
     if (arguments.size() != 8 && arguments.size() != 11 && arguments.size() != 14)
         throw std::invalid_argument("Capture worker requires 8, 11 or 14 complete private arguments.");
     CaptureWorkerRequest result;
+    result.capture_area = area;
     result.file_compression = compression;
     result.monitor_source=std::move(monitor);
     if (!result.monitor_source)
@@ -221,7 +232,8 @@ std::vector<std::string> serialize_capture_worker_request(
     std::vector<std::string> result;
     if (request.monitor_source)
     {
-        if (request.hwnd_value || request.expected_process_id || !request.expected_class.empty())
+        if (request.hwnd_value || request.expected_process_id || !request.expected_class.empty() ||
+            request.capture_area != WindowCaptureArea::entire_window)
             throw std::invalid_argument("Mixed Window and Monitor identity.");
         validate_monitor_source(*request.monitor_source);
         result={"monitor",encode_worker_class(request.monitor_source->device_name),rectangle_token(request.monitor_source->expected_bounds)};
@@ -236,6 +248,7 @@ std::vector<std::string> serialize_capture_worker_request(
     if (hwnd_error != std::errc{})
         throw std::runtime_error("Could not serialize worker HWND.");
     result={
+        "window-v2", std::string{"area="} + window_capture_area_token(request.capture_area),
         std::string{hwnd, hwnd_end},
         std::to_string(request.expected_process_id),
         encode_worker_class(request.expected_class)};

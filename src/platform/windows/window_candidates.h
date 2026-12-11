@@ -4,6 +4,7 @@
 #include "capture/capture_destination.h"
 #include "capture/file_compression.h"
 #include "image/image_file_format.h"
+#include "platform/windows/window_capture_area.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -76,6 +77,7 @@ struct WindowSelectionResult
     codec::jpeg::JpegProductSelection jpeg_selection{codec::jpeg::JpegCurrentDefault{}};
     capture::FileCompression avif_profile;
     capture::FileCompression jxl_profile;
+    WindowCaptureArea capture_area{WindowCaptureArea::entire_window};
 };
 
 // Pure provisional policy. Tool/owned/untitled windows remain selectable diagnostics.

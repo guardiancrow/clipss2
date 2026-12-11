@@ -4,6 +4,7 @@
 #include "texture_readback.h"
 #include "frame_geometry.h"
 #include "monitor_capture_source.h"
+#include "window_client_area.h"
 #include "platform/windows/error_diagnostics.h"
 
 #include <d3d11.h>
@@ -41,6 +42,7 @@ struct FrameState
 {
     std::mutex mutex;
     std::condition_variable condition;
+    winrt::handle ready;
     Direct3D11CaptureFrame frame{nullptr};
     std::exception_ptr error;
     bool completed{false};
@@ -234,8 +236,14 @@ DXGI_FORMAT native_pixel_format(CapturePixelFormat format)
 Direct3D11CaptureFrame wait_for_frame(
     CaptureResources& resources,
     const std::shared_ptr<FrameState>& state,
-    std::chrono::milliseconds timeout)
+    std::chrono::milliseconds timeout,
+    WindowClientAreaGuard* client_area)
 {
+    if (client_area)
+    {
+        state->ready.attach(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!state->ready) winrt::throw_last_error();
+    }
     resources.frame_arrived_token = resources.frame_pool.FrameArrived(
         [state](const Direct3D11CaptureFramePool& sender, const winrt::Windows::Foundation::IInspectable&) noexcept
         {
@@ -266,7 +274,8 @@ Direct3D11CaptureFrame wait_for_frame(
                     catch (...) {}
                     return;
                 }
-                state->condition.notify_one();
+                if (state->ready) SetEvent(state->ready.get());
+                else state->condition.notify_one();
             }
             catch (...)
             {
@@ -282,7 +291,8 @@ Direct3D11CaptureFrame wait_for_frame(
                 }
                 if (notify)
                 {
-                    state->condition.notify_one();
+                    if (state->ready) SetEvent(state->ready.get());
+                    else state->condition.notify_one();
                 }
             }
         });
@@ -297,8 +307,9 @@ Direct3D11CaptureFrame wait_for_frame(
             format_hresult("GraphicsCaptureSession StartCapture failed", error.code()), error.code());
     }
 
+    if (client_area) client_area->wait(state->ready.get(), timeout);
     std::unique_lock lock{state->mutex};
-    if (!state->condition.wait_for(lock, timeout, [&state] { return state->completed; }))
+    if (!client_area && !state->condition.wait_for(lock, timeout, [&state] { return state->completed; }))
     {
         state->completed = true;
         throw DiagnosticError("Timed out waiting for the first capture frame.");
@@ -349,7 +360,8 @@ static OneFrameCaptureResult capture_item_frame(
     CapturePixelFormat pixel_format,
     CaptureOptions options,
     std::chrono::milliseconds timeout,
-    const MonitorSource* monitor = nullptr)
+    const MonitorSource* monitor = nullptr,
+    WindowClientAreaGuard* client_area = nullptr)
 {
     return capture_stage({"wgc.frame", "Frame acquisition / geometry / cleanup", "IDirect3DDxgiInterfaceAccess"}, [&] {
     if (timeout <= std::chrono::milliseconds::zero())
@@ -407,7 +419,7 @@ static OneFrameCaptureResult capture_item_frame(
 
     const auto state = std::make_shared<FrameState>();
     const auto frame_wait_started = std::chrono::steady_clock::now();
-    FrameCloser frame{wait_for_frame(resources, state, timeout)};
+    FrameCloser frame{wait_for_frame(resources, state, timeout, client_area)};
     const auto frame_wait_duration =
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - frame_wait_started);
@@ -440,7 +452,13 @@ static OneFrameCaptureResult capture_item_frame(
             description.Width != static_cast<UINT>(content_size.Width) || description.Height != static_cast<UINT>(content_size.Height))
             throw DiagnosticError("Monitor WGC frame geometry changed; no output published.");
     }
-    const auto crop = monitor ? monitor->crop : window_frame_crop(frame_content_size.Width,
+    std::optional<PixelRectangle> crop;
+    if (monitor) crop = monitor->crop;
+    else if (client_area)
+        crop = client_area->crop(frame.get().SystemRelativeTime().count(), content_size.Width,
+            content_size.Height, frame_content_size.Width, frame_content_size.Height,
+            description.Width, description.Height);
+    else crop = window_frame_crop(frame_content_size.Width,
         frame_content_size.Height, description.Width, description.Height);
     const auto validate_pool = [&] {
         if (!monitor)
@@ -455,6 +473,7 @@ static OneFrameCaptureResult capture_item_frame(
         return readback_texture(device, texture, crop);
     });
     validate_pool();
+    if (client_area) client_area->verify();
 
     OneFrameCaptureResult result{
         frame_content_size.Width,
@@ -467,7 +486,8 @@ static OneFrameCaptureResult capture_item_frame(
         readback.logical_row_bytes,
         frame_wait_duration,
         readback.wait_duration,
-        readback.busy_retry_count};
+        readback.busy_retry_count,
+        client_area ? crop : std::nullopt};
 
     frame.close();
     resources.close();
@@ -476,8 +496,13 @@ static OneFrameCaptureResult capture_item_frame(
 }
 
 OneFrameCaptureResult capture_one_frame(const D3dDevice& device, const WindowCaptureTarget& target,
-    CapturePixelFormat format, CaptureOptions options, std::chrono::milliseconds timeout)
-{ return capture_item_frame(device,create_capture_item(reinterpret_cast<HWND>(target.hwnd_value)),format,options,timeout); }
+    CapturePixelFormat format, CaptureOptions options, std::chrono::milliseconds timeout,
+    WindowClientAreaGuard* client_area)
+{
+    if (client_area) client_area->verify();
+    return capture_item_frame(device, create_capture_item(reinterpret_cast<HWND>(target.hwnd_value)),
+        format, options, timeout, nullptr, client_area);
+}
 
 OneFrameCaptureResult capture_one_frame(const D3dDevice& device, const CaptureSource& source,
     CapturePixelFormat format, CaptureOptions options, std::chrono::milliseconds timeout)

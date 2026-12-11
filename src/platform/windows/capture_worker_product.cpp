@@ -22,6 +22,7 @@ CaptureWorkerRequest capture_worker_request_from_selection(
         selection.jpeg_selection};
     request.file_compression = selection.file_format == image::ImageFileFormat::avif ? selection.avif_profile :
         selection.file_format == image::ImageFileFormat::jxl ? selection.jxl_profile : capture::FileCompression{};
+    request.capture_area = selection.capture_area;
     return request;
 }
 

@@ -171,7 +171,7 @@ int run_capture_worker(
         const auto delivery = capture_stage({"capture.request", "Capture request dispatch / uncategorized failure"}, [&] {
             return request.monitor_source ? capture_monitor_target(request) : capture_window_target(
                 candidate, request.include_cursor, request.destination, request.file_format,
-                !request.quiet, request.jpeg_selection, request.file_output, request.file_compression);
+                !request.quiet, request.jpeg_selection, request.file_output, request.file_compression, request.capture_area);
         });
         const auto result = worker_delivery_exit(delivery);
         if (!request.quiet && request.file_compression.mode == capture::FileCompressionMode::lossy)

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <optional>
 
 #include "image/cpu_image.h"
 #include "platform/windows/capture_border_policy.h"
@@ -11,6 +12,8 @@
 namespace clipss2::platform::windows
 {
 class D3dDevice;
+class WindowClientAreaGuard;
+inline constexpr auto capture_frame_timeout = std::chrono::seconds{5};
 
 enum class CapturePixelFormat
 {
@@ -44,6 +47,7 @@ struct OneFrameCaptureResult
     std::chrono::microseconds frame_wait_duration{};
     std::chrono::microseconds gpu_readback_duration{};
     std::uint32_t gpu_busy_retry_count{};
+    std::optional<PixelRectangle> client_crop;
 };
 
 [[nodiscard]] OneFrameCaptureResult capture_one_frame(
@@ -51,12 +55,13 @@ struct OneFrameCaptureResult
     const CaptureSource& source,
     CapturePixelFormat pixel_format,
     CaptureOptions options,
-    std::chrono::milliseconds timeout = std::chrono::seconds{5});
+    std::chrono::milliseconds timeout = capture_frame_timeout);
 
 [[nodiscard]] OneFrameCaptureResult capture_one_frame(
     const D3dDevice& device,
     const WindowCaptureTarget& target,
     CapturePixelFormat pixel_format,
     CaptureOptions options,
-    std::chrono::milliseconds timeout = std::chrono::seconds{5});
+    std::chrono::milliseconds timeout = capture_frame_timeout,
+    WindowClientAreaGuard* client_area = nullptr);
 }

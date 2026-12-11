@@ -99,7 +99,7 @@ int main()
         loaded.diagnostic = "ReadFailure/path: Settings location attribute probe failed: 5";
         require(settings_location_view(unresolved, loaded).guidance == UiStringId::settings_location_read_only);
         require(settings_location_view(portable, loaded).guidance == UiStringId::settings_read_error);
-        loaded = parse_product_settings("schema_version=8\nfuture=preserve\n");
+        loaded = parse_product_settings("schema_version=9\nfuture=preserve\n");
         require(settings_location_view(portable, loaded).guidance == UiStringId::settings_newer_schema_read_only);
         loaded = parse_product_settings(std::string(maximum_settings_bytes + 1, 'x'));
         require(settings_location_view(portable, loaded).guidance == UiStringId::settings_oversized);

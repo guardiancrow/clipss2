@@ -17,7 +17,7 @@ using namespace clipss2::platform::windows;
 
 namespace
 {
-constexpr std::string_view future_bytes = "schema_version=8\nfuture_setting=keep\n";
+constexpr std::string_view future_bytes = "schema_version=9\nfuture_setting=keep\n";
 constexpr DWORD child_timeout = 10000;
 HANDLE ready_to_publish{};
 HANDLE allow_publish{};

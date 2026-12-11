@@ -44,7 +44,12 @@ constexpr Catalog english{
     L"The saved settings could not be applied. Safe defaults are in use; saving will replace them with the displayed choices.",
     L"Save failed: Changes in this dialog are still unsaved.",
     L"Could not save settings. Your changes remain in this dialog. Check folder permissions, read-only files, available space, and media or network access. No other settings location was used.",
-    L"Settings folder"
+    L"Settings folder",
+    L"Capture area", L"Entire window", L"Client area only",
+    L"Client area unavailable at this DPI or scaling mode",
+    L"Client area unavailable for this window layout",
+    L"Part of the client area is outside the displays",
+    L"Could not verify the client area"
 };
 
 constexpr Catalog japanese{
@@ -78,7 +83,12 @@ constexpr Catalog japanese{
     L"保存済み設定を適用できず、初期値を使用しています。保存すると画面の選択内容へ置き換わります。",
     L"保存失敗: この画面の変更は未保存です。",
     L"設定を保存できませんでした。変更内容はこの画面に残っています。フォルダーのアクセス権、読み取り専用属性、空き容量、媒体やネットワークを確認してください。別の設定先へは保存していません。",
-    L"設定フォルダー"
+    L"設定フォルダー",
+    L"キャプチャ範囲", L"ウィンドウ全体", L"クライアント領域のみ",
+    L"このウィンドウの DPI 設定や表示倍率ではクライアント領域をキャプチャできません",
+    L"このウィンドウの状態ではクライアント領域をキャプチャできません",
+    L"クライアント領域の一部が画面外にあります",
+    L"クライアント領域を確認できません"
 };
 
 std::atomic active_preference{UiLanguagePreference::system};

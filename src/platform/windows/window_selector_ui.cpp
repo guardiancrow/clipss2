@@ -3,6 +3,7 @@
 #include "platform/windows/selector_window_resources.h"
 
 #include "platform/windows/window_candidates.h"
+#include "platform/windows/window_client_area.h"
 #include "platform/windows/window_selection_input.h"
 #include "platform/windows/display_monitor.h"
 #include "platform/windows/ui_localization.h"
@@ -36,10 +37,22 @@ constexpr int hud_offset_dip = 16;
 constexpr std::size_t z_order_iteration_limit = 4096;
 constexpr UINT_PTR lost_release_timer_id = 1;
 constexpr UINT lost_release_interval_ms = 250;
+constexpr UINT_PTR client_preview_timer_id = 2;
 
 std::wstring ascii_wide(std::string_view value)
 {
     return {value.begin(), value.end()};
+}
+
+UiStringId client_area_status_text(ClientAreaStatus status)
+{
+    switch (status)
+    {
+    case ClientAreaStatus::unsupported_dpi: return UiStringId::client_area_dpi;
+    case ClientAreaStatus::unsupported_window: return UiStringId::client_area_window;
+    case ClientAreaStatus::outside_displays: return UiStringId::client_area_outside;
+    default: return UiStringId::client_area_unavailable;
+    }
 }
 
 std::wstring localized_jpeg_row(
@@ -145,6 +158,7 @@ public:
           file_format_policy_(initial.file_format),
           jpeg_policy_(initial.jpeg_selection),
           avif_profile_(initial.avif_profile), jxl_profile_(initial.jxl_profile),
+          capture_area_(initial.window_capture_area),
           action_(action), language_(resolve_ui_language()) {}
 
     SelectorUi(const SelectorUi&) = delete;
@@ -214,6 +228,7 @@ public:
         UpdateWindow(status_.get());
         SetFocus(status_.get());
         ready_ = true;
+        update_preview_timer();
         std::cout << "Status keyboard focus: "
                   << (GetFocus() == status_.get() ? "acquired" : "not acquired") << '\n';
         std::cout << "Target click forwarded: no\n";
@@ -247,7 +262,8 @@ public:
             write_stdout_utf8("Selected title: " + utf8_from_utf16(confirmed_->candidate.title) + "\n");
 #endif
             std::cout << "Cursor capture: "
-                      << (confirmed_->include_cursor ? "on" : "off") << '\n';
+                      << (confirmed_->include_cursor ? "on" : "off") << '\n'
+                      << "Capture area: " << window_capture_area_token(confirmed_->capture_area) << '\n';
             return confirmed_;
         }
         std::cout << "Window selection: cancelled\n";
@@ -390,6 +406,18 @@ private:
                 else cancel();
                 return 0;
             }
+            if (word == 'A')
+            {
+                const bool repeated = (static_cast<std::uintptr_t>(parameter) & (std::uintptr_t{1} << 30)) != 0;
+                const bool modified = (GetKeyState(VK_CONTROL) & 0x8000) != 0 ||
+                    (GetKeyState(VK_MENU) & 0x8000) != 0;
+                if (ready_ && toggle_window_capture_area(capture_area_, gesture_.active(), repeated, modified))
+                {
+                    update_preview_timer();
+                    (void)show_current_or_advance(true);
+                }
+                return 0;
+            }
             if (word == 'C')
             {
                 const bool repeated = (static_cast<std::uintptr_t>(parameter) &
@@ -495,6 +523,12 @@ private:
                 recover_lost_release();
                 return 0;
             }
+            if (word == client_preview_timer_id)
+            {
+                if (ready_ && capture_area_ == WindowCaptureArea::client_area_only && refresh_client_preview())
+                    refresh_pressed_visual();
+                return 0;
+            }
             break;
         case WM_PAINT:
             paint_status(window);
@@ -598,11 +632,13 @@ private:
                 {
                     live_ = *geometry;
                     selected_title_ = candidate->title;
+                    (void)refresh_client_preview();
                     position_highlight();
                     position_status(cursor_position());
                     InvalidateRect(status_.get(), nullptr, TRUE);
                     UpdateWindow(status_.get());
                     InvalidateRect(highlight_.get(), nullptr, TRUE);
+                    InvalidateRect(tint_.get(), nullptr, TRUE);
                     std::ostringstream diagnostic;
                     diagnostic << "Current candidate: index="
                                << *session_.selected_index() << " HWND="
@@ -625,7 +661,11 @@ private:
             if (!(forward ? session_.next() : session_.previous())) break;
         }
         ShowWindow(highlight_.get(), SW_HIDE);
+        ShowWindow(tint_.get(), SW_HIDE);
+        live_.reset();
+        client_preview_ = {};
         selected_title_ = ui_string(language_, UiStringId::no_live_window);
+        position_status(cursor_position());
         InvalidateRect(status_.get(), nullptr, TRUE);
         return false;
     }
@@ -645,10 +685,20 @@ private:
 
     void position_highlight()
     {
+        if (!live_ || (capture_area_ == WindowCaptureArea::client_area_only &&
+            client_preview_.status != ClientAreaStatus::available))
+        {
+            ShowWindow(highlight_.get(), SW_HIDE);
+            ShowWindow(tint_.get(), SW_HIDE);
+            return;
+        }
         const UINT target_dpi = std::max(GetDpiForWindow(live_->window), 96U);
         const int base_border = gesture_.active() ? 6 : 4;
         border_thickness_ = std::max(MulDiv(base_border, static_cast<int>(target_dpi), 96), 2);
-        const auto& bounds = live_->bounds;
+        const auto& window = live_->bounds;
+        const auto& client = client_preview_.client;
+        const auto bounds = capture_area_ == WindowCaptureArea::client_area_only ?
+            WindowBounds{client.left, client.top, client.right, client.bottom} : window;
         const int highlight_width = bounds.right - bounds.left + border_thickness_ * 2;
         const int highlight_height = bounds.bottom - bounds.top + border_thickness_ * 2;
         if (!SetWindowPos(
@@ -668,6 +718,27 @@ private:
             ShowWindow(tint_.get(), SW_SHOWNOACTIVATE);
         else
             ShowWindow(tint_.get(), SW_HIDE);
+    }
+
+    void update_preview_timer()
+    {
+        if (capture_area_ == WindowCaptureArea::client_area_only)
+        {
+            if (!SetTimer(status_.get(), client_preview_timer_id, 120, nullptr))
+                winrt::throw_last_error();
+        }
+        else KillTimer(status_.get(), client_preview_timer_id);
+    }
+
+    bool refresh_client_preview()
+    {
+        const auto* current = session_.selected_candidate();
+        auto preview = capture_area_ == WindowCaptureArea::client_area_only && current && live_ ?
+            query_window_client_area(*current) : WindowClientArea{};
+        const bool changed = preview.status != client_preview_.status ||
+            preview.client != client_preview_.client || preview.dpi != client_preview_.dpi;
+        client_preview_ = std::move(preview);
+        return changed;
     }
 
     void position_status(ScreenPosition cursor)
@@ -708,6 +779,9 @@ private:
         std::wstring gesture_text;
         if (gesture_.cancel_pending() || (gesture_.active() && !gesture_.inside()))
             gesture_text = ui_string(language_, UiStringId::release_cancel);
+        else if (capture_area_ == WindowCaptureArea::client_area_only && live_ &&
+            client_preview_.status != ClientAreaStatus::available)
+            gesture_text = ui_string(language_, client_area_status_text(client_preview_.status));
         else if (gesture_.active())
         {
             if (action_ != WindowSelectionAction::confirm)
@@ -725,6 +799,9 @@ private:
         std::wstring text = std::wstring(ui_string(language_, UiStringId::window_selection_title)) +
             L"\n\n" + selected_title_ + L"\n\n" + gesture_text + L"\n" +
             std::wstring(ui_string(language_, UiStringId::tab_select));
+        text += L"\nA: " + std::wstring(ui_string(language_, UiStringId::capture_area)) + L": " +
+            std::wstring(ui_string(language_, capture_area_ == WindowCaptureArea::client_area_only ?
+                UiStringId::area_client_only : UiStringId::area_entire_window));
         if (!gesture_.active())
             text += cursor_policy_.include_cursor()
                 ? L"\n" + std::wstring(ui_string(language_, UiStringId::cursor_on))
@@ -881,13 +958,24 @@ private:
         std::optional<bool> include_cursor = std::nullopt,
         std::optional<capture::CaptureDestination> destination = std::nullopt,
         std::optional<image::ImageFileFormat> file_format = std::nullopt,
-        std::optional<codec::jpeg::JpegProductSelection> jpeg_selection = std::nullopt)
+        std::optional<codec::jpeg::JpegProductSelection> jpeg_selection = std::nullopt,
+        std::optional<WindowCaptureArea> area = std::nullopt)
     {
         const WindowCandidate* current = session_.selected_candidate();
         if (current == nullptr) return;
         // Fix the identity before validation. Stale recovery may display a new
         // candidate, but this Confirm action can only ever confirm this copy.
         const WindowCandidate selected = *current;
+        const auto selected_area = area.value_or(capture_area_);
+        if (selected_area == WindowCaptureArea::client_area_only)
+        {
+            (void)refresh_client_preview();
+            if (client_preview_.status != ClientAreaStatus::available)
+            {
+                refresh_pressed_visual();
+                return;
+            }
+        }
         const auto selected_cursor = include_cursor.value_or(cursor_policy_.include_cursor());
         const auto selected_destination = destination.value_or(destination_policy_.destination());
         const auto selected_format = file_format.value_or(file_format_policy_.format());
@@ -903,7 +991,7 @@ private:
             confirmed_ = WindowSelectionResult{
                 selected,
                 selected_cursor, selected_destination, selected_format, selected_jpeg,
-                avif_profile_, jxl_profile_};
+                avif_profile_, jxl_profile_, selected_area};
             close_windows();
         }
         else if (result == ConfirmationStatus::stale_window)
@@ -1043,6 +1131,7 @@ private:
         pressed_destination_ = destination_policy_.destination();
         pressed_file_format_ = file_format_policy_.format();
         pressed_jpeg_selection_ = jpeg_policy_.selection();
+        pressed_area_ = capture_area_;
         start_lost_release_watchdog();
         std::cout << "Pressed candidate: " << hwnd_text(*hover)
                   << "\nPressed-inside: true\n";
@@ -1067,7 +1156,7 @@ private:
         {
             (void)session_.set_candidate_by_hwnd(*pressed);
             std::cout << "Confirm source: mouse\nTarget click forwarded: no\n";
-            confirm(pressed_include_cursor_, pressed_destination_, pressed_file_format_, pressed_jpeg_selection_);
+            confirm(pressed_include_cursor_, pressed_destination_, pressed_file_format_, pressed_jpeg_selection_, pressed_area_);
             return;
         }
         refresh_pressed_visual();
@@ -1141,6 +1230,7 @@ private:
     void close_windows() noexcept
     {
         ready_ = false;
+        if (status_.get()) KillTimer(status_.get(), client_preview_timer_id);
         stop_lost_release_watchdog();
         if (tint_.get() != nullptr) ShowWindow(tint_.get(), SW_HIDE);
         if (highlight_.get() != nullptr) ShowWindow(highlight_.get(), SW_HIDE);
@@ -1160,6 +1250,8 @@ private:
     FileFormatPolicy file_format_policy_;
     JpegSessionPolicy jpeg_policy_;
     capture::FileCompression avif_profile_, jxl_profile_;
+    WindowCaptureArea capture_area_{WindowCaptureArea::entire_window};
+    WindowCaptureArea pressed_area_{WindowCaptureArea::entire_window};
     codec::jpeg::JpegProductSelection pressed_jpeg_selection_{codec::jpeg::JpegCurrentDefault{}};
     image::ImageFileFormat pressed_file_format_{image::ImageFileFormat::png};
     bool pressed_include_cursor_{};
@@ -1170,6 +1262,7 @@ private:
     OwnedWindow status_;
     std::vector<OwnedWindow> shields_;
     std::optional<LiveBounds> live_;
+    WindowClientArea client_preview_;
     std::optional<WindowSelectionResult> confirmed_;
     std::wstring selected_title_;
     UINT status_dpi_{};
