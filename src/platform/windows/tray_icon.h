@@ -17,6 +17,7 @@ enum class TrayCommand
 {
     none,
     capture_window,
+    capture_client_area,
     capture_region,
     capture_monitor,
     settings,

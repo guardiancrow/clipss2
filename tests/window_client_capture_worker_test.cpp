@@ -429,15 +429,17 @@ int wmain(int argc, wchar_t** argv)
             request.hwnd_value = reinterpret_cast<std::uintptr_t>(unaware.hwnd);
             const auto verify = [&](UINT monitor_dpi) {
                 const auto geometry = query_window_client_area({request.hwnd_value, L"", fixture_class, GetCurrentProcessId()});
-                if (monitor_dpi == 96)
+                const bool supported = monitor_dpi == 96 ||
+                    (monitor_dpi == 192 && awareness == DPI_AWARENESS_CONTEXT_UNAWARE);
+                if (supported)
                 {
-                    check(geometry.status == ClientAreaStatus::available, "Preview rejected an unscaled unaware window.");
+                    check(geometry.status == ClientAreaStatus::available, "Preview rejected a qualified unaware window.");
                     const TestDirectory same_dpi;
                     auto matched = request;
                     matched.destination = clipss2::capture::CaptureDestination::file;
                     matched.file_output = FileOutputOptions{same_dpi.path, FilenamePolicy::sequence, false};
                     const auto capture = launch_capture_worker_at(product, matched);
-                    check(capture.status == CaptureWorkerClientStatus::success, "Worker rejected an unscaled unaware window.");
+                    check(capture.status == CaptureWorkerClientStatus::success, "Worker rejected a qualified unaware window.");
                     check_client_png(same_dpi.path, geometry);
                 }
                 else
@@ -449,7 +451,7 @@ int wmain(int argc, wchar_t** argv)
                         "Scaled unaware window updated an output.");
                 }
                 std::cout << "PASS " << (awareness == DPI_AWARENESS_CONTEXT_UNAWARE ? "DPI-unaware" : "GDI-scaled")
-                    << " at monitor DPI " << monitor_dpi << (monitor_dpi == 96 ? " four edges\n" : " rejected without output\n");
+                    << " at monitor DPI " << monitor_dpi << (supported ? " four edges\n" : " rejected without output\n");
             };
             verify(preview.dpi);
             if (other_display)

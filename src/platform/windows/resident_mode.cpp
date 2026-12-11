@@ -399,8 +399,8 @@ private:
             wchar_t enabled[2]{};
             if (!menu_open_ || clipss2::audit::environment_variable(
                 L"_CLIPSS2_AUDIT_TRAY_INTERNAL_INPUT", enabled, 2) != 1 || enabled[0] != L'1') return 0;
-            constexpr UINT commands[]{1, 3, 4, 5, 2}; // Actual HMENU command IDs, separators skipped.
-            if (word == VK_DOWN) audit_menu_position_ = (audit_menu_position_ + 1) % 5;
+            constexpr UINT commands[]{1, 6, 3, 4, 5, 2}; // Actual HMENU command IDs, separators skipped.
+            if (word == VK_DOWN) audit_menu_position_ = (audit_menu_position_ + 1) % static_cast<int>(std::size(commands));
             else if (word == VK_ESCAPE) (void)tray_.select_menu_for_audit(0);
             else if (word == VK_RETURN && audit_menu_position_ >= 0)
                 (void)tray_.select_menu_for_audit(commands[audit_menu_position_]);
@@ -434,7 +434,8 @@ private:
         }
     }
 
-    void request_capture(const CaptureRequestSource source, const bool region=false, const bool monitor=false)
+    void request_capture(const CaptureRequestSource source, const bool region=false, const bool monitor=false,
+        std::optional<WindowCaptureArea> initial_area = std::nullopt)
     {
         const char* source_name =
             source == CaptureRequestSource::hotkey ? "hotkey" : "tray";
@@ -447,6 +448,7 @@ private:
         if (menu_open_) (void)EndMenu();
         region_mode_=region;
         monitor_mode_=monitor;
+        initial_window_area_ = initial_area;
         if (!PostMessageW(window_, begin_capture_message, 0, 0))
         {
             const DWORD error = GetLastError();
@@ -466,9 +468,7 @@ private:
 
         menu_open_ = true;
         audit_menu_position_ = -1;
-        std::wcout << L"Tray context menu: opened; Capture Window\t"
-                   << resident_capture_hotkey_text()
-                   << L"; Capture Region; Capture Monitor; Settings; Exit\n";
+        std::cout << "Tray context menu: opened; Capture Window; Capture client area; Capture Region; Capture Monitor; Settings; Exit\n";
         std::string diagnostic;
         TrayCommand command{};
         try
@@ -491,7 +491,12 @@ private:
         if (command == TrayCommand::capture_window)
         {
             std::cout << "Tray context menu command: Capture Window\n";
-            request_capture(CaptureRequestSource::tray);
+            request_capture(CaptureRequestSource::tray, false, false, WindowCaptureArea::entire_window);
+        }
+        else if (command == TrayCommand::capture_client_area)
+        {
+            std::cout << "Tray context menu command: Capture client area\n";
+            request_capture(CaptureRequestSource::tray, false, false, WindowCaptureArea::client_area_only);
         }
         else if (command == TrayCommand::exit)
         {
@@ -528,7 +533,7 @@ private:
             const auto execution = monitor_mode_ ? run_monitor_capture_product_flow(
                 [this] { state_.selection_confirmed(); }, &settings_) : region_mode_ ? run_region_capture_product_flow(
                 [this] { state_.selection_confirmed(); }, &settings_) : run_window_capture_product_flow(
-                false, [this] { state_.selection_confirmed(); }, &settings_);
+                false, [this] { state_.selection_confirmed(); }, &settings_, initial_window_area_);
             if (execution.worker_launched)
             {
                 state_.capture_finished();
@@ -671,6 +676,7 @@ private:
     int audit_menu_position_{-1};
     bool region_mode_{};
     bool monitor_mode_{};
+    std::optional<WindowCaptureArea> initial_window_area_;
     bool shutdown_started_{};
     int exit_code_{};
     std::exception_ptr callback_error_;

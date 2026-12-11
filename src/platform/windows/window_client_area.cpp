@@ -50,6 +50,17 @@ UINT measure_monitor_dpi(HMONITOR monitor, const PixelRectangle& dwm) noexcept
     return DestroyWindow(observer) ? dpi : 0;
 }
 
+bool matches_native_client_size(HWND hwnd, DPI_AWARENESS_CONTEXT target, const PixelRectangle& physical) noexcept
+{
+    // Validate the independently observed 2x size without deriving crop coordinates from it.
+    const auto previous = SetThreadDpiAwarenessContext(target);
+    if (!previous) return false;
+    RECT logical{};
+    const bool measured = GetClientRect(hwnd, &logical) != FALSE;
+    const auto restored = SetThreadDpiAwarenessContext(previous);
+    return restored && measured && matches_doubled_client_size(pixels(logical), physical);
+}
+
 std::int64_t qpc_time()
 {
     constexpr std::int64_t units = 10'000'000; // Windows.Foundation.TimeSpan
@@ -136,6 +147,9 @@ WindowClientArea query_window_client_area(const WindowCandidate& candidate)
     result.status = qualify_client_area(result.dpi_mode, result.dpi, (result.ex_style & WS_EX_LAYOUTRTL) != 0,
         (result.style & framed) == framed, result.maximized, result.client, result.dwm, result.displays, result.monitor_dpi);
     if (result.status == ClientAreaStatus::available && !monitor)
+        result.status = ClientAreaStatus::unavailable;
+    if (result.status == ClientAreaStatus::available && result.dpi_mode == ClientAreaDpiMode::unaware &&
+        result.monitor_dpi != result.dpi && !matches_native_client_size(hwnd, context, result.client))
         result.status = ClientAreaStatus::unavailable;
     return result;
 }

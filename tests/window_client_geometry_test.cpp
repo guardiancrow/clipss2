@@ -70,7 +70,9 @@ int main()
         for (const auto mode : {Mode::unaware, Mode::unaware_gdi_scaled})
         {
             check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 96) == Status::available);
-            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 192) == Status::unsupported_dpi);
+            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 192) ==
+                (mode == Mode::unaware ? Status::available : Status::unsupported_dpi));
+            check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays, 120) == Status::unsupported_dpi);
             check(qualify_client_area(mode, 96, false, true, false, single, single_window, displays) == Status::unsupported_dpi);
             check(qualify_client_area(mode, 96, true, true, false, single, single_window, displays, 96) == Status::unsupported_window);
             check(qualify_client_area(mode, 96, false, true, true, single, single_window, displays, 96) == Status::unsupported_window);
@@ -78,6 +80,9 @@ int main()
         }
         check(qualify_client_area(Mode::system_aware, 192, false, true, false, single_window, single_window,
             displays, 192) == Status::unsupported_window);
+        check(matches_doubled_client_size({0, 0, 185, 113}, {-120, 40, 250, 266}));
+        check(!matches_doubled_client_size({0, 0, 185, 113}, {-120, 40, 251, 266}));
+        check(!matches_doubled_client_size({0, 0, 185, 113}, {-120, 40, 250, 265}));
         check(client_frame_crop(window, dwm, client, 61, 51, 61, 51, 70, 60) == PixelRectangle{2, 9, 59, 50});
         check(client_frame_crop(window, dwm, {-30, -16, -29, -15}, 61, 51, 61, 51, 61, 51) == PixelRectangle{0, 0, 1, 1});
         check(client_frame_crop(window, dwm, {30, 34, 31, 35}, 61, 51, 61, 51, 70, 60) == PixelRectangle{60, 50, 61, 51});

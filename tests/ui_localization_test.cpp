@@ -27,6 +27,9 @@ int main()
         "English wording changed");
     require(ui_string(UiLanguage::japanese, UiStringId::tray_capture_region) == L"領域をキャプチャ",
         "Japanese source literal round-trip failed");
+    require(ui_string(UiLanguage::english, UiStringId::tray_capture_client_area) == L"Capture client area" &&
+        ui_string(UiLanguage::japanese, UiStringId::tray_capture_client_area) == L"クライアント領域をキャプチャ",
+        "Localized client area tray label changed");
     require(ui_string(UiLanguage::english, UiStringId::settings_title) == L"Settings" &&
         ui_string(UiLanguage::english, UiStringId::settings_filename_sequence) == L"Sequential number" &&
         ui_string(UiLanguage::english, UiStringId::settings_language_system) == L"System default",

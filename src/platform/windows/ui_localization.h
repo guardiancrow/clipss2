@@ -48,6 +48,7 @@ enum class UiStringId
     automatic,
     unavailable,
     tray_capture_window,
+    tray_capture_client_area,
     tray_capture_region,
     tray_capture_monitor,
     tray_settings,

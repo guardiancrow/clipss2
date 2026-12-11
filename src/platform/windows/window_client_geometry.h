@@ -41,6 +41,13 @@ enum class ClientAreaStatus { available, unsupported_dpi, unsupported_window, ou
     return rect.width() > 0 && rect.height() > 0;
 }
 
+[[nodiscard]] inline bool matches_doubled_client_size(const PixelRectangle& logical,
+    const PixelRectangle& physical) noexcept
+{
+    return positive_pixels(logical) && logical.width() * 2 == physical.width() &&
+        logical.height() * 2 == physical.height();
+}
+
 [[nodiscard]] inline bool covered_by_displays(const PixelRectangle& client,
     std::span<const PixelRectangle> displays)
 {
@@ -95,7 +102,8 @@ enum class ClientAreaStatus { available, unsupported_dpi, unsupported_window, ou
     if (needs_matching_monitor_dpi(mode))
     {
         if (client.top <= visible_window.top) return ClientAreaStatus::unsupported_window;
-        if (monitor_dpi != dpi) return ClientAreaStatus::unsupported_dpi;
+        if (monitor_dpi != dpi && !(mode == ClientAreaDpiMode::unaware && monitor_dpi == 192))
+            return ClientAreaStatus::unsupported_dpi;
     }
     return ClientAreaStatus::available;
 }

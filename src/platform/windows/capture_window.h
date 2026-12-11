@@ -30,6 +30,7 @@ int run_capture_monitor();
 [[nodiscard]] ProductCaptureExecution run_window_capture_product_flow(
     bool fixed_clipboard,
     const std::function<void()>& before_worker = {},
-    ProductSettings* settings = nullptr);
+    ProductSettings* settings = nullptr,
+    std::optional<WindowCaptureArea> initial_area = std::nullopt);
 int report_product_capture_execution(const ProductCaptureExecution& execution);
 }

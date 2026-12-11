@@ -2,7 +2,6 @@
 #include "platform/windows/tray_icon.h"
 
 #include "platform/windows/error_diagnostics.h"
-#include "platform/windows/resident_mode.h"
 #include "platform/windows/ui_localization.h"
 
 #include <shellapi.h>
@@ -21,6 +20,7 @@ constexpr UINT exit_command = 2;
 constexpr UINT region_command = 3;
 constexpr UINT monitor_command = 4;
 constexpr UINT settings_command = 5;
+constexpr UINT client_area_command = 6;
 
 NOTIFYICONDATAW notification_data(
     HWND owner, HICON icon, const bool include_content)
@@ -221,10 +221,9 @@ TrayCommand TrayIcon::show_context_menu(
 
     PopupMenu menu;
     const UiLanguage language = resolve_ui_language();
-    const std::wstring capture_text =
-        std::wstring(ui_string(language, UiStringId::tray_capture_window)) + L"\t" + resident_capture_hotkey_text();
     const UINT capture_flags = MF_STRING | (capture_enabled ? MF_ENABLED : MF_GRAYED);
-    if (!AppendMenuW(menu.get(), capture_flags, capture_command, capture_text.c_str()) ||
+    if (!AppendMenuW(menu.get(), capture_flags, capture_command, ui_string(language, UiStringId::tray_capture_window).data()) ||
+        !AppendMenuW(menu.get(), capture_flags, client_area_command, ui_string(language, UiStringId::tray_capture_client_area).data()) ||
         !AppendMenuW(menu.get(), capture_flags, region_command, ui_string(language, UiStringId::tray_capture_region).data()) ||
         !AppendMenuW(menu.get(), capture_flags, monitor_command, ui_string(language, UiStringId::tray_capture_monitor).data()) ||
         !AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr) ||
@@ -256,6 +255,7 @@ TrayCommand TrayIcon::show_context_menu(
     switch (command)
     {
     case capture_command: return TrayCommand::capture_window;
+    case client_area_command: return TrayCommand::capture_client_area;
     case region_command: return TrayCommand::capture_region;
     case monitor_command: return TrayCommand::capture_monitor;
     case settings_command: return TrayCommand::settings;

@@ -375,7 +375,8 @@ int run_capture_window_to(bool fixed_clipboard)
 ProductCaptureExecution run_window_capture_product_flow(
     const bool fixed_clipboard,
     const std::function<void()>& before_worker,
-    ProductSettings* settings)
+    ProductSettings* settings,
+    std::optional<WindowCaptureArea> initial_area)
 {
     std::optional<ProductSettings> one_shot;
     if (!fixed_clipboard && settings == nullptr)
@@ -385,8 +386,9 @@ ProductCaptureExecution run_window_capture_product_flow(
     }
     const auto action = fixed_clipboard
         ? WindowSelectionAction::copy : WindowSelectionAction::capture;
-    const auto selected = select_window(action,
-        !fixed_clipboard && settings ? settings->preferences() : ProductPreferences{});
+    auto initial = !fixed_clipboard && settings ? settings->preferences() : ProductPreferences{};
+    if (!fixed_clipboard && initial_area) initial.window_capture_area = *initial_area;
+    const auto selected = select_window(action, initial);
     // select_window owns the selector/HUD/shields in a nested scope and returns
     // only after all of them are destroyed. WGC belongs exclusively to the child.
     auto accepted = settings ? settings->preferences() : ProductPreferences{};
