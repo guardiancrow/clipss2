@@ -2,15 +2,15 @@
 
 # clipss2
 
-clipss2 is a screen capture tool for Windows. The published Windows x64 Portable release is [v0.1.2](https://github.com/guardiancrow/clipss2/releases/tag/v0.1.2). This source tree prepares the v0.1.3 security maintenance candidate. It retains Brotli 1.2.1 and uses the approved codec updates and shared zlib. [v0.1.3 release notes](docs/RELEASE-NOTES-0.1.3.md)
+clipss2 captures screenshots on Windows. The published release is [v0.1.3](https://github.com/guardiancrow/clipss2/releases/tag/v0.1.3). This source tree prepares v0.2.0. Start client area capture from the tray or press A during window selection to toggle the capture area. The outline follows moves and resizes. Normal captures remember the confirmed area. [Release notes in Japanese](docs/RELEASE-NOTES-0.2.0.md)
 
 ## Installation and upgrades
 
-Extract the entire ZIP to a new writable directory. Keep clipss2.exe, its 18 app-local DLLs, and clipss2.portable together for v0.1.3. Run clipss2.exe --help for the available commands. A normal launch starts the resident app. Use --settings to open Settings.
+Extract the entire ZIP to a new writable directory. Keep clipss2.exe, its 18 app-local DLLs, and clipss2.portable together for v0.2.0. Run clipss2.exe --help for the available commands. A normal launch starts the resident app. Use --settings to open Settings.
 
-Install the external Microsoft Visual C++ Redistributable x64. Before upgrading, close old instances and back up your settings and captures. To use old and new Portable copies at the same time, extract them to separate directories so each has its own settings. [Microsoft Runtime downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), [Windows support](docs/SUPPORT.md)
+Install the external Microsoft Visual C++ Redistributable x64. Before upgrading, close old instances and back up your settings and captures. Keep each version and its DLLs in a separate folder. Saving upgrades settings to schema 8. To return to v0.1.3, close v0.2.0 and restore the previous settings. [Microsoft Runtime downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), [Windows support](docs/SUPPORT.md)
 
-See the [v0.1.3 build instructions](docs/BUILD-V013.md), the [third-party notices](packaging/v013/THIRD-PARTY-NOTICES.md), and the [Microsoft component-specific terms](packaging/v013/MICROSOFT-COMPONENT-TERMS.txt).
+See the [v0.2.0 build instructions](docs/BUILD-V020.md), the [third-party notices](packaging/v020/THIRD-PARTY-NOTICES.md), and the [Microsoft component-specific terms](packaging/v020/MICROSOFT-COMPONENT-TERMS.txt).
 
 ## Implemented features and verified scope
 
@@ -28,7 +28,7 @@ A user reported successful extraction, startup, capture, and saving on another P
 
 Only the reported checks for each version establish acceptance. Region/Monitor capture, all codec/profile combinations, Windows 10, HDR/WCG and all GPU/DPI/driver combinations are not universally accepted. Historical limited behavior, Privacy and dependency checks do not guarantee all environments or features, general ABI compatibility or bitwise reproducibility of independent rebuilds.
 
-See also the [implemented usage specification (from an earlier source snapshot)](docs/USAGE.md), [OS/API boundaries and unverified environments](docs/SUPPORT.md), and [portable operation and release-preparation records](docs/PORTABLE-RELEASE.md). These linked documents are in Japanese.
+See also the [usage and DPI limits](docs/USAGE.md), [OS/API boundaries and unverified environments](docs/SUPPORT.md), and [portable operation and release-preparation records](docs/PORTABLE-RELEASE.md). These linked documents are in Japanese.
 
 ## v0.1.0 publication status and source identity
 

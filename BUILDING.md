@@ -1,6 +1,8 @@
 # 構築手順
 
-現在の構成は [v0.1.3 の公開ソースからの構築](docs/BUILD-V013.md) を参照してください。標準の windows-x64-shipping-v2 プリセットは root manifest と承認済みの overlay、Shipping Privacy v2 を使用します。
+現在の構成は [v0.2.0 の構築手順](docs/BUILD-V020.md) を参照してください。旧版の再構築には該当する公開タグと、その版の手順を使います。[v0.1.3 の手順](docs/BUILD-V013.md)
+
+標準の windows-x64-shipping-v2-v020 プリセットは root manifest と承認済みの overlay、Shipping Privacy v2 を使用します。
 
 ## 過去の構築手順
 

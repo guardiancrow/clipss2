@@ -1,8 +1,10 @@
 # Portable 版の利用と更新
 
-v0.1.3 は Windows x64 向けの Portable 構成です。ZIP を書込み可能な新しいフォルダーへ展開し、EXE、DLL 18 本、clipss2.portable を同じ場所に置いてください。外部の VC++ Runtime x64 を使用します。更新前に旧版をすべて終了し、設定と画像を保全してください。新旧 Portable を併用する場合は別フォルダーに展開します。
+v0.2.0 は Windows x64 向けの Portable 構成です。ZIP を書込み可能な新しいフォルダーへ展開し、EXE、DLL 18 本、clipss2.portable を同じ場所に置いてください。外部の VC++ Runtime x64 を使用します。更新前に旧版をすべて終了し、設定と画像を保全してください。新旧の EXE、DLL、常駐プロセスを混用しないでください。
 
-現行候補の詳細は [Portable README](../packaging/v013/README.md)、[権利表示](../packaging/v013/THIRD-PARTY-NOTICES.md)、[リリースノート](RELEASE-NOTES-0.1.3.md) を参照してください。
+v0.2.0 は schema 1～8 の設定を読み込めます。schema 1～7 では「ウィンドウ全体」が既定です。設定の保存に成功すると schema 8 に移行します。v0.1.3 は schema 8 を検出すると UnsupportedSchema として読み込みを拒否し、上書きを防ぎます。旧版に戻すときは新版をすべて終了し、旧版専用のフォルダーで更新前に保全した settings.conf を使ってください。
+
+現行候補の詳細は [Portable README](../packaging/v020/README.md)、[権利表示](../packaging/v020/THIRD-PARTY-NOTICES.md)、[リリースノート](RELEASE-NOTES-0.2.0.md) を参照してください。
 
 ## 過去の Portable Release
 

@@ -63,6 +63,20 @@
         "CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY": "OFF",
         "BUILD_TESTING": "ON"
       }
+    },
+    {
+      "name": "windows-x64-shipping-v2-v020",
+      "inherits": "windows-x64-shipping-v2",
+      "displayName": "clipss2 v0.2.0 x64 Shipping Privacy v2",
+      "binaryDir": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}/build",
+      "toolchainFile": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}/vcpkg/scripts/buildsystems/vcpkg.cmake",
+      "cacheVariables": {
+        "CLIPSS2_PUBLICATION_SCOPE": "release-v020",
+        "CLIPSS2_MAINT_RUN_ROOT": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}",
+        "CLIPSS2_JPEGLI_SOURCE_DIR": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}/managed-jpegli-src",
+        "CLIPSS2_DERIVED_JPEGLI_DIR": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}/managed-jpegli-v2",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/release-v020/$env{CLIPSS2_RELEASE_RUN}/installed"
+      }
     }
   ],
   "buildPresets": [
@@ -75,12 +89,25 @@
       "name": "windows-x64-shipping-v2",
       "configurePreset": "windows-x64-shipping-v2",
       "configuration": "Release"
+    },
+    {
+      "name": "windows-x64-shipping-v2-v020",
+      "configurePreset": "windows-x64-shipping-v2-v020",
+      "configuration": "Release"
     }
   ],
   "testPresets": [
     {
       "name": "windows-x64-shipping-v2",
       "configurePreset": "windows-x64-shipping-v2",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64-shipping-v2-v020",
+      "configurePreset": "windows-x64-shipping-v2-v020",
       "configuration": "Release",
       "output": {
         "outputOnFailure": true

@@ -3,14 +3,17 @@ cmake_minimum_required(VERSION 3.28)
 set(clipss2_version 0.1.2)
 set(clipss2_languages CXX)
 if(NOT DEFINED CLIPSS2_PUBLICATION_SCOPE OR CLIPSS2_PUBLICATION_SCOPE STREQUAL "")
-    set(CLIPSS2_PUBLICATION_SCOPE "sec-maint-v013-5")
+    set(CLIPSS2_PUBLICATION_SCOPE "release-v020")
 endif()
 # The release and post-3F audit scopes share the approved codec configuration.
 set(clipss2_maint_codec_scope "${CLIPSS2_PUBLICATION_SCOPE}")
 if(CLIPSS2_PUBLICATION_SCOPE MATCHES "^sec-maint-v013-(3g-b|4a|4b-b|5)$")
     set(clipss2_maint_codec_scope "sec-maint-v013-3f")
 endif()
-if(clipss2_maint_codec_scope MATCHES "^sec-maint-v013-3[abcdef]$")
+if(CLIPSS2_PUBLICATION_SCOPE STREQUAL "release-v020")
+    set(clipss2_version 0.2.0)
+    set(clipss2_maint_codec_scope "sec-maint-v013-3f")
+elseif(clipss2_maint_codec_scope MATCHES "^sec-maint-v013-3[abcdef]$")
     set(clipss2_version 0.1.3)
 endif()
 if(clipss2_maint_codec_scope STREQUAL "sec-maint-v013-3f")
@@ -346,6 +349,12 @@ set(CLIPSS2_AUDIT_SOURCES
     src/platform/windows/wgc_item_reuse_audit.h
 )
 add_executable(clipss2 ${CLIPSS2_PRODUCT_SOURCES})
+if(CLIPSS2_PUBLICATION_SCOPE STREQUAL "release-v020")
+    add_custom_command(TARGET clipss2 POST_BUILD
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/verify_v020.py"
+            "${CLIPSS2_MAINT_RUN_ROOT}" --linked
+        VERBATIM)
+endif()
 enable_language(RC)
 configure_file(src/platform/windows/product_version.rc.in clipss2-version.rc @ONLY)
 configure_file(src/platform/windows/app_icon.rc.in clipss2-icon.rc @ONLY)
@@ -824,7 +833,7 @@ if(BUILD_TESTING AND CLIPSS2_SHIPPING_PRIVACY)
 endif()
 
 if(BUILD_TESTING AND clipss2_maint_codec_scope MATCHES "^sec-maint-v013-3[abcdef]$"
-   AND (NOT CLIPSS2_PUBLICATION_SCOPE STREQUAL "sec-maint-v013-5" OR CLIPSS2_MAINT_HISTORICAL_TESTS))
+   AND (NOT CLIPSS2_PUBLICATION_SCOPE MATCHES "^(sec-maint-v013-5|release-v020)$" OR CLIPSS2_MAINT_HISTORICAL_TESTS))
     include(cmake/security/sec-maint-v013/JxlProbe.cmake)
     if(clipss2_maint_codec_scope MATCHES "^sec-maint-v013-3[bcdef]$")
         include(cmake/security/sec-maint-v013/3b/PngProbe.cmake)

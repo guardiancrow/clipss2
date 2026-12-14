@@ -5,6 +5,14 @@ if(CLIPSS2_PUBLICATION_SCOPE MATCHES "^sec-maint-v013-(3[bcdef]|3g-b|4a|4b-b|5)$
     set(maint_phase "${CMAKE_MATCH_1}")
     string(APPEND maint_manifest "/${maint_phase}")
 endif()
+set(maint_version "0.1.3")
+set(maint_run_base "build/sec-maint-v013/${maint_phase}")
+if(CLIPSS2_PUBLICATION_SCOPE STREQUAL "release-v020")
+    set(maint_version "0.2.0")
+    set(maint_phase "5")
+    set(maint_manifest "${CMAKE_CURRENT_LIST_DIR}/5")
+    set(maint_run_base "build/release-v020")
+endif()
 set(maint_ledger "${maint_manifest}/source-inputs-v1.json")
 if(maint_phase STREQUAL "5")
     set(maint_manifest "${CMAKE_SOURCE_DIR}")
@@ -23,7 +31,7 @@ if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC"
    OR NOT CMAKE_MSVC_RUNTIME_LIBRARY STREQUAL "MultiThreadedDLL"
    OR NOT CLIPSS2_SHIPPING_PRIVACY STREQUAL "ON"
    OR NOT CLIPSS2_SHIPPING_PROFILE STREQUAL "v2"
-   OR NOT PROJECT_VERSION STREQUAL "0.1.3")
+   OR NOT PROJECT_VERSION STREQUAL maint_version)
     message(FATAL_ERROR "${maint_label}: unsupported build configuration")
 endif()
 
@@ -38,7 +46,7 @@ if(NOT sdk STREQUAL "10.0.26100.0" OR NOT "$ENV{VCToolsVersion}" STREQUAL "14.44
 endif()
 
 file(REAL_PATH "${CLIPSS2_MAINT_RUN_ROOT}" run)
-file(REAL_PATH "${CMAKE_SOURCE_DIR}/build/sec-maint-v013/${maint_phase}" allowed)
+file(REAL_PATH "${CMAKE_SOURCE_DIR}/${maint_run_base}" allowed)
 cmake_path(IS_PREFIX allowed "${run}" NORMALIZE owned)
 if(NOT owned OR run STREQUAL allowed
    OR NOT CMAKE_BINARY_DIR STREQUAL "${run}/build"
@@ -69,6 +77,17 @@ if(NOT id STREQUAL marker_id
    OR NOT installed_id STREQUAL receipt_id OR NOT installed_inputs STREQUAL inputs_hash
    OR NOT bound_inputs STREQUAL inputs_hash OR NOT bound_receipt STREQUAL receipt_hash)
     message(FATAL_ERROR "${maint_label}: dependency receipt mismatch")
+endif()
+
+if(CLIPSS2_PUBLICATION_SCOPE STREQUAL "release-v020")
+    if(NOT clipss2_maint_codec_scope STREQUAL "sec-maint-v013-3f"
+       OR NOT CLIPSS2_JPEGLI_SOURCE_DIR STREQUAL "${run}/managed-jpegli-src"
+       OR NOT CLIPSS2_DERIVED_JPEGLI_DIR STREQUAL "${run}/managed-jpegli-v2")
+        message(FATAL_ERROR "Unexpected v0.2.0 codec configuration")
+    endif()
+    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/verify_v020.py" "${run}"
+        COMMAND_ERROR_IS_FATAL ANY)
 endif()
 
 add_compile_definitions(WINRT_NO_SOURCE_LOCATION)

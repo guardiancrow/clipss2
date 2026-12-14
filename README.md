@@ -2,15 +2,15 @@
 
 # clipss2
 
-Windows のスクリーンキャプチャツールです。公開済みの Windows x64 Portable 版は [v0.1.2](https://github.com/guardiancrow/clipss2/releases/tag/v0.1.2) です。このソースの v0.1.3 はセキュリティメンテナンス候補で、Brotli 1.2.1 を維持し、承認済みの codec と共有 zlib を使用します。 [v0.1.3 リリースノート](docs/RELEASE-NOTES-0.1.3.md)
+Windows のスクリーンキャプチャツールです。[公開版 v0.1.3](https://github.com/guardiancrow/clipss2/releases/tag/v0.1.3) に続く v0.2.0 では、トレイからクライアント領域の撮影を開始できます。選択中に A を押すとウィンドウ全体と切り替わり、移動やサイズ変更に選択枠が追従します。通常のキャプチャでは確定した範囲を記憶します。[リリースノート](docs/RELEASE-NOTES-0.2.0.md)
 
 ## 導入と更新
 
-ZIP 全体を新しい書込み可能なフォルダーへ展開してください。v0.1.3 候補では clipss2.exe、DLL 18 本、clipss2.portable を同じ場所に置きます。clipss2.exe --help で使い方を確認できます。通常起動は常駐、--settings は設定画面です。
+ZIP 全体を新しい書込み可能なフォルダーへ展開してください。v0.2.0 候補では clipss2.exe、DLL 18 本、clipss2.portable を同じ場所に置きます。clipss2.exe --help で使い方を確認できます。通常起動は常駐、--settings は設定画面です。
 
-外部の Microsoft Visual C++ Redistributable x64 が必要です。更新前に旧版の常駐・設定画面を終了し、設定と画像を保全してください。新旧の Portable 版を同時に使う場合は別フォルダーへ展開し、設定先を分けてください。 [Runtime の公式案内](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)、[動作環境](docs/SUPPORT.md)、[Portable 運用](docs/PORTABLE-RELEASE.md)
+外部の Microsoft Visual C++ Redistributable x64 が必要です。更新前に旧版の常駐・設定画面を終了し、設定と画像を保全してください。新旧の EXE と DLL は別フォルダーに展開してください。旧版に戻す際は旧設定を復元してください。 [Runtime の公式案内](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)、[動作環境](docs/SUPPORT.md)、[Portable 運用](docs/PORTABLE-RELEASE.md)
 
-公開ソースからの構築は [v0.1.3 構築手順](docs/BUILD-V013.md) を参照してください。利用・再配布時は、同梱の [第三者ソフトウェア通知](packaging/v013/THIRD-PARTY-NOTICES.md) と [Microsoft 対象コード限定条件](packaging/v013/MICROSOFT-COMPONENT-TERMS.txt) を確認してください。
+公開ソースからの構築は [v0.2.0 構築手順](docs/BUILD-V020.md) を参照してください。利用・再配布時は、同梱の [第三者ソフトウェア通知](packaging/v020/THIRD-PARTY-NOTICES.md) と [Microsoft 対象コード限定条件](packaging/v020/MICROSOFT-COMPONENT-TERMS.txt) を確認してください。
 
 ## 実装機能と確認済み範囲
 
@@ -26,7 +26,7 @@ ZIP 全体を新しい書込み可能なフォルダーへ展開してくださ�
 
 上記の各versionで報告された確認項目以外、Region/Monitor、全codec/profileの組合せ、Windows 10、HDR/WCG、全GPU/DPI/driver等を一律に受入済みとは扱いません。過去の限定した動作・Privacy・依存関係の確認は、全環境・全機能、一般的なABI互換性、独立再ビルドのbitwise再現性の保証ではありません。
 
-[操作の実装仕様（旧Source時点の文書）](docs/USAGE.md)、[OS/APIと未検証範囲](docs/SUPPORT.md)、[Portable運用・公開準備の記録](docs/PORTABLE-RELEASE.md)も参照してください。
+[操作の説明](docs/USAGE.md)、[OS/APIと未検証範囲](docs/SUPPORT.md)、[Portable運用・公開準備の記録](docs/PORTABLE-RELEASE.md)も参照してください。
 
 ## v0.1.0の公開状態とソース識別
 

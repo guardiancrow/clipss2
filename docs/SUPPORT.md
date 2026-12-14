@@ -1,8 +1,22 @@
 # Windows x64 の動作環境
 
-v0.1.3 の候補は Windows x64 Portable、Release /MD です。外部の Microsoft Visual C++ Redistributable x64 は、使用した Visual Studio Build Tools と同じか新しい対応版を使用してください。最小の Runtime 版は実行検証で確定していません。 [Microsoft 公式案内](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
+v0.2.0 の候補は Windows x64 Portable、Release /MD です。外部の Microsoft Visual C++ Redistributable x64 は、使用した Visual Studio Build Tools と同じか新しい対応版を使用してください。最小の Runtime 版は実行検証で確定していません。 [Microsoft 公式案内](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist)
 
 Windows 10 2004／build 19041 は API に基づく検証下限の候補です。旧 OS の実機受入は未実施です。設定同期で使う CNG SHA-256 の API は Windows 10 にあります。同じホストとユーザーでも、別セッション・権限の違い、NTFS 以外の実媒体での設定同期は実地未検証です。 [BCryptHash の要件](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcrypthash)、[設定 I/O 同期規約](SETTINGS-IO-SYNCHRONIZATION.md)
+
+## クライアント領域の撮影
+
+実機で確認した表示倍率は 100% と 200% です。125%・150%・175% は未検証です。下表の「通常枠」は最大化していない通常の枠付きウィンドウで、単一モニターに収まるものを指します。
+
+| DPI Awareness | 表示倍率と条件 |
+| --- | --- |
+| PerMonitor V2 | 100%・200%。左から右への表示では最大化も可能です。クライアント領域全体がモニターの表示範囲内に収まる必要があります。右から左への表示は通常枠に限ります。 |
+| PerMonitor V1 | 100%・200%。左から右への表示で通常枠に限ります。 |
+| System-aware | システムと表示先がともに 192 DPI（200%）で、左から右への表示の通常枠に限ります。 |
+| DPI-unaware | 100%・200%。左から右への表示の通常枠に限ります。200% では物理寸法が論理寸法のちょうど 2 倍であることも確認します。 |
+| DPI-unaware GDI-scaled | 100%。左から右への表示で通常枠に限ります。 |
+
+対応外の案内が出たときは A でウィンドウ全体に切り替えられます。[撮影範囲と既知の制限](USAGE.md)
 
 ## 過去の検証記録
 
